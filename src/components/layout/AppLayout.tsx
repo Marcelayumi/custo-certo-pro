@@ -1,0 +1,101 @@
+import { useState } from 'react';
+import { NavLink, Outlet } from 'react-router-dom';
+import { 
+  LayoutDashboard, 
+  Carrot, 
+  Package, 
+  FileText, 
+  Calculator,
+  Menu,
+  X,
+  ChefHat
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+const menuItems = [
+  { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
+  { to: '/ingredientes', icon: Carrot, label: 'Ingredientes' },
+  { to: '/produtos', icon: Package, label: 'Produtos' },
+  { to: '/ficha-tecnica', icon: FileText, label: 'Ficha Técnica' },
+  { to: '/precificacao', icon: Calculator, label: 'Precificação' },
+];
+
+export function AppLayout() {
+  const [menuAberto, setMenuAberto] = useState(false);
+
+  return (
+    <div className="min-h-screen bg-background">
+      {/* Header Mobile */}
+      <header className="lg:hidden fixed top-0 left-0 right-0 z-50 bg-sidebar border-b border-sidebar-border h-14 flex items-center px-4">
+        <button
+          onClick={() => setMenuAberto(!menuAberto)}
+          className="p-2 text-sidebar-foreground hover:bg-sidebar-accent rounded-lg transition-colors"
+        >
+          {menuAberto ? <X size={24} /> : <Menu size={24} />}
+        </button>
+        <div className="flex items-center gap-2 ml-3">
+          <ChefHat className="text-primary" size={24} />
+          <span className="font-display font-bold text-sidebar-foreground">Custo Certo</span>
+        </div>
+      </header>
+
+      {/* Overlay Mobile */}
+      {menuAberto && (
+        <div 
+          className="lg:hidden fixed inset-0 bg-foreground/50 z-40"
+          onClick={() => setMenuAberto(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside className={cn(
+        "fixed top-0 left-0 z-50 h-full w-64 bg-sidebar border-r border-sidebar-border transition-transform duration-300",
+        "lg:translate-x-0",
+        menuAberto ? "translate-x-0" : "-translate-x-full"
+      )}>
+        <div className="p-5 border-b border-sidebar-border">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
+              <ChefHat className="text-primary-foreground" size={22} />
+            </div>
+            <div>
+              <h1 className="font-display font-bold text-sidebar-foreground text-lg">Custo Certo</h1>
+              <p className="text-xs text-sidebar-foreground/60">Gestão de Custos</p>
+            </div>
+          </div>
+        </div>
+
+        <nav className="p-3 space-y-1">
+          {menuItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              onClick={() => setMenuAberto(false)}
+              className={({ isActive }) => cn(
+                "flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200",
+                "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                isActive && "bg-sidebar-accent text-sidebar-primary font-medium"
+              )}
+            >
+              <item.icon size={20} />
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-sidebar-border">
+          <p className="text-xs text-sidebar-foreground/50 text-center">
+            Versão 1.0.0
+          </p>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="lg:ml-64 pt-14 lg:pt-0 min-h-screen">
+        <div className="p-4 lg:p-8">
+          <Outlet />
+        </div>
+      </main>
+    </div>
+  );
+}
