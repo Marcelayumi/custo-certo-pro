@@ -14,7 +14,266 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      configuracoes: {
+        Row: {
+          chave: string
+          created_at: string
+          id: string
+          updated_at: string
+          valor: string
+        }
+        Insert: {
+          chave: string
+          created_at?: string
+          id?: string
+          updated_at?: string
+          valor: string
+        }
+        Update: {
+          chave?: string
+          created_at?: string
+          id?: string
+          updated_at?: string
+          valor?: string
+        }
+        Relationships: []
+      }
+      custos_fixos: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          id: string
+          nome: string
+          updated_at: string
+          valor: number
+        }
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nome: string
+          updated_at?: string
+          valor?: number
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nome?: string
+          updated_at?: string
+          valor?: number
+        }
+        Relationships: []
+      }
+      custos_variaveis: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          id: string
+          nome: string
+          tipo: string
+          updated_at: string
+          valor: number
+        }
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nome: string
+          tipo: string
+          updated_at?: string
+          valor?: number
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nome?: string
+          tipo?: string
+          updated_at?: string
+          valor?: number
+        }
+        Relationships: []
+      }
+      fichas_tecnicas: {
+        Row: {
+          created_at: string
+          custo_embalagem: number
+          custo_total: number
+          id: string
+          produto_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          custo_embalagem?: number
+          custo_total?: number
+          id?: string
+          produto_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          custo_embalagem?: number
+          custo_total?: number
+          id?: string
+          produto_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fichas_tecnicas_produto_id_fkey"
+            columns: ["produto_id"]
+            isOneToOne: true
+            referencedRelation: "produtos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ingredientes: {
+        Row: {
+          created_at: string
+          custo_embalagem: number
+          custo_unitario: number
+          id: string
+          nome: string
+          quantidade_embalagem: number
+          unidade_base: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          custo_embalagem?: number
+          custo_unitario?: number
+          id?: string
+          nome: string
+          quantidade_embalagem?: number
+          unidade_base: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          custo_embalagem?: number
+          custo_unitario?: number
+          id?: string
+          nome?: string
+          quantidade_embalagem?: number
+          unidade_base?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      itens_ficha_tecnica: {
+        Row: {
+          created_at: string
+          custo_total: number
+          ficha_tecnica_id: string
+          id: string
+          ingrediente_id: string
+          quantidade: number
+        }
+        Insert: {
+          created_at?: string
+          custo_total?: number
+          ficha_tecnica_id: string
+          id?: string
+          ingrediente_id: string
+          quantidade?: number
+        }
+        Update: {
+          created_at?: string
+          custo_total?: number
+          ficha_tecnica_id?: string
+          id?: string
+          ingrediente_id?: string
+          quantidade?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "itens_ficha_tecnica_ficha_tecnica_id_fkey"
+            columns: ["ficha_tecnica_id"]
+            isOneToOne: false
+            referencedRelation: "fichas_tecnicas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "itens_ficha_tecnica_ingrediente_id_fkey"
+            columns: ["ingrediente_id"]
+            isOneToOne: false
+            referencedRelation: "ingredientes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      produtos: {
+        Row: {
+          created_at: string
+          custo_compra: number | null
+          id: string
+          nome: string
+          preco_venda: number
+          rendimento: number | null
+          tipo: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          custo_compra?: number | null
+          id?: string
+          nome: string
+          preco_venda?: number
+          rendimento?: number | null
+          tipo: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          custo_compra?: number | null
+          id?: string
+          nome?: string
+          preco_venda?: number
+          rendimento?: number | null
+          tipo?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      produtos_taxas: {
+        Row: {
+          created_at: string
+          custo_variavel_id: string
+          id: string
+          produto_id: string
+        }
+        Insert: {
+          created_at?: string
+          custo_variavel_id: string
+          id?: string
+          produto_id: string
+        }
+        Update: {
+          created_at?: string
+          custo_variavel_id?: string
+          id?: string
+          produto_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "produtos_taxas_custo_variavel_id_fkey"
+            columns: ["custo_variavel_id"]
+            isOneToOne: false
+            referencedRelation: "custos_variaveis"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "produtos_taxas_produto_id_fkey"
+            columns: ["produto_id"]
+            isOneToOne: false
+            referencedRelation: "produtos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never

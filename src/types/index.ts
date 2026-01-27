@@ -1,38 +1,92 @@
-export type UnidadeMedida = 'kg' | 'g' | 'ml' | 'l' | 'unidade';
+export type UnidadeBase = 'g' | 'ml' | 'unidade';
+export type TipoProduto = 'unitario' | 'receita' | 'revenda';
+export type TipoCustoVariavel = 'percentual' | 'fixo';
 
 export interface Ingrediente {
   id: string;
   nome: string;
-  unidadeMedida: UnidadeMedida;
-  custoCompra: number;
-  quantidadeComprada: number;
-  custoUnitario: number; // Calculado automaticamente
+  unidade_base: UnidadeBase;
+  custo_embalagem: number;
+  quantidade_embalagem: number;
+  custo_unitario: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustoFixo {
+  id: string;
+  nome: string;
+  valor: number;
+  ativo: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustoVariavel {
+  id: string;
+  nome: string;
+  tipo: TipoCustoVariavel;
+  valor: number;
+  ativo: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Configuracao {
+  id: string;
+  chave: string;
+  valor: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Produto {
   id: string;
   nome: string;
-  tamanho: string;
-  precoVenda: number;
-  taxaIfood: number;
-}
-
-export interface ItemFichaTecnica {
-  ingredienteId: string;
-  quantidade: number;
-  custoTotal: number; // Calculado
+  tipo: TipoProduto;
+  preco_venda: number;
+  custo_compra: number | null;
+  rendimento: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface FichaTecnica {
   id: string;
-  produtoId: string;
-  itens: ItemFichaTecnica[];
-  custoEmbalagem: number;
-  custoTotal: number; // Soma dos custos dos itens + embalagem
+  produto_id: string;
+  custo_embalagem: number;
+  custo_total: number;
+  created_at: string;
+  updated_at: string;
 }
 
-export interface DadosApp {
-  ingredientes: Ingrediente[];
-  produtos: Produto[];
-  fichasTecnicas: FichaTecnica[];
+export interface ItemFichaTecnica {
+  id: string;
+  ficha_tecnica_id: string;
+  ingrediente_id: string;
+  quantidade: number;
+  custo_total: number;
+  created_at: string;
+}
+
+export interface ProdutoTaxa {
+  id: string;
+  produto_id: string;
+  custo_variavel_id: string;
+  created_at: string;
+}
+
+// Tipos com joins
+export interface ProdutoCompleto extends Produto {
+  fichas_tecnicas?: FichaTecnica[];
+  produtos_taxas?: ProdutoTaxa[];
+}
+
+export interface ItemFichaTecnicaCompleto extends ItemFichaTecnica {
+  ingredientes?: Ingrediente;
+}
+
+export interface FichaTecnicaCompleta extends FichaTecnica {
+  itens_ficha_tecnica?: ItemFichaTecnicaCompleto[];
+  produtos?: Produto;
 }
