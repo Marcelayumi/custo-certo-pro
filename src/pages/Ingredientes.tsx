@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda, getUnidadeLabel, getUnidadeAbreviada } from '@/lib/formatters';
+import { formatarMoeda, formatarCustoUnitario, getUnidadeLabel, getUnidadeAbreviada } from '@/lib/formatters';
 import type { Ingrediente, UnidadeBase } from '@/types';
 import {
   Dialog,
@@ -29,10 +29,10 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 
-const unidades: { valor: UnidadeBase; label: string; dica: string }[] = [
-  { valor: 'g', label: 'Grama (g)', dica: 'Use kg × 1000' },
-  { valor: 'ml', label: 'Mililitro (ml)', dica: 'Use L × 1000' },
-  { valor: 'unidade', label: 'Unidade', dica: 'Ovos, sachês, etc' },
+const unidades: { valor: UnidadeBase; label: string }[] = [
+  { valor: 'g', label: 'Grama (g)' },
+  { valor: 'ml', label: 'Mililitro (ml)' },
+  { valor: 'unidade', label: 'Unidade' },
 ];
 
 interface FormIngrediente {
@@ -174,7 +174,7 @@ export default function Ingredientes() {
                 </div>
                 <div className="flex justify-between pt-2 border-t border-border">
                   <span className="font-medium">Custo por {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
-                  <span className="font-bold text-primary">{formatarMoeda(Number(ingrediente.custo_unitario))}</span>
+                  <span className="font-bold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
                 </div>
               </CardContent>
             </Card>
@@ -212,17 +212,11 @@ export default function Ingredientes() {
                 <SelectContent className="bg-popover border shadow-lg">
                   {unidades.map((unidade) => (
                     <SelectItem key={unidade.valor} value={unidade.valor}>
-                      <div className="flex flex-col">
-                        <span>{unidade.label}</span>
-                        <span className="text-xs text-muted-foreground">{unidade.dica}</span>
-                      </div>
+                      {unidade.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground mt-1">
-                💡 Para kg, multiplique por 1000 (1kg = 1000g). Para litro, multiplique por 1000 (1L = 1000ml).
-              </p>
             </div>
             <div>
               <Label className="input-label">Custo da Embalagem</Label>
@@ -248,7 +242,7 @@ export default function Ingredientes() {
               <div className="bg-primary/10 rounded-lg p-3">
                 <div className="flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">Custo por {getUnidadeAbreviada(form.unidade_base)}</span>
-                  <span className="font-bold text-primary">{formatarMoeda(custoUnitarioPreview)}</span>
+                  <span className="font-bold text-primary">{formatarCustoUnitario(custoUnitarioPreview)}</span>
                 </div>
               </div>
             )}

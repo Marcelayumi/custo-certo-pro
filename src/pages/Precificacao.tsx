@@ -125,15 +125,21 @@ export default function Precificacao() {
       ? custoTotal / (1 - taxasProduto.percentuais / 100)
       : custoTotal * 2;
 
-    // Preços sustentáveis (markup)
-    const precoPopular = custoProducao * fatorPopular;
-    const precoMedio = custoProducao * fatorMedio;
-    const precoPremium = custoProducao * fatorPremium;
+    // Preços sustentáveis (markup) - aplicado sobre custo TOTAL (produção + fixo rateado)
+    const custoBase = custoProducao + custoFixoPorUnidade;
+    const precoPopularRaw = custoBase * fatorPopular;
+    const precoMedioRaw = custoBase * fatorMedio;
+    const precoPremiumRaw = custoBase * fatorPremium;
+    
+    // Garantir que sugestão nunca seja menor que preço mínimo
+    const precoPopular = Math.max(precoPopularRaw, precoMinimo);
+    const precoMedio = Math.max(precoMedioRaw, precoMinimo);
+    const precoPremium = Math.max(precoPremiumRaw, precoMinimo);
 
-    // Preços ideais (psicológicos)
-    const precoIdealPopular = arredondarPreco(precoPopular);
-    const precoIdealMedio = arredondarPreco(precoMedio);
-    const precoIdealPremium = arredondarPreco(precoPremium);
+    // Preços ideais (psicológicos) - também respeitam preço mínimo
+    const precoIdealPopular = Math.max(arredondarPreco(precoPopular), precoMinimo);
+    const precoIdealMedio = Math.max(arredondarPreco(precoMedio), precoMinimo);
+    const precoIdealPremium = Math.max(arredondarPreco(precoPremium), precoMinimo);
 
     return {
       custoProducao,
