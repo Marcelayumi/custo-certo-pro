@@ -96,6 +96,10 @@ export default function Custos() {
                   <Save size={16} />
                 </Button>
               </div>
+              <p className="text-xs text-muted-foreground mt-2">
+                Informe aqui a média total de produtos vendidos por mês no seu negócio. 
+                Esse valor é usado apenas para distribuir os custos fixos entre todos os produtos.
+              </p>
             </div>
             <div className="p-3 bg-primary/10 rounded-lg">
               <p className="text-xs text-muted-foreground">Custo Fixo por Unidade</p>

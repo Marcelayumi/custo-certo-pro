@@ -38,6 +38,7 @@ interface FormProduto {
   preco_venda: number;
   custo_compra: number | null;
   rendimento: number;
+  tempo_producao: number;
   taxas_selecionadas: string[];
 }
 
@@ -47,6 +48,7 @@ const formInicial: FormProduto = {
   preco_venda: 0,
   custo_compra: null,
   rendimento: 1,
+  tempo_producao: 0,
   taxas_selecionadas: [],
 };
 
@@ -79,6 +81,7 @@ export default function Produtos() {
       preco_venda: Number(produto.preco_venda),
       custo_compra: produto.custo_compra ? Number(produto.custo_compra) : null,
       rendimento: produto.rendimento || 1,
+      tempo_producao: Number(produto.tempo_producao || 0),
       taxas_selecionadas: produto.produtos_taxas?.map(t => t.custo_variavel_id) || [],
     });
     setDialogAberto(true);
@@ -95,6 +98,7 @@ export default function Produtos() {
         preco_venda: form.preco_venda,
         custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
         rendimento: form.tipo === 'receita' ? form.rendimento : 1,
+        tempo_producao: form.tipo !== 'revenda' ? form.tempo_producao : 0,
       });
       await sincronizarTaxas(produtoEditando.id, form.taxas_selecionadas);
     } else {
@@ -104,6 +108,7 @@ export default function Produtos() {
         preco_venda: form.preco_venda,
         custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
         rendimento: form.tipo === 'receita' ? form.rendimento : 1,
+        tempo_producao: form.tipo !== 'revenda' ? form.tempo_producao : 0,
       });
     }
     setDialogAberto(false);
@@ -307,6 +312,23 @@ export default function Produtos() {
                   className="bg-background"
                   min={1}
                 />
+              </div>
+            )}
+
+            {form.tipo !== 'revenda' && (
+              <div>
+                <Label className="input-label">Tempo de Produção (minutos)</Label>
+                <Input
+                  type="number"
+                  placeholder="Ex: 30"
+                  value={form.tempo_producao || ''}
+                  onChange={(e) => setForm({ ...form, tempo_producao: Number(e.target.value) || 0 })}
+                  className="bg-background"
+                  min={0}
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  Tempo para preparar este produto (usado no cálculo de mão de obra)
+                </p>
               </div>
             )}
 

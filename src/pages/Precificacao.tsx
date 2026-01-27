@@ -1,17 +1,28 @@
-import { useState, useMemo } from 'react';
-import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, CircleDollarSign } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, CircleDollarSign, Clock, Edit3 } from 'lucide-react';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
+import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InputMoeda } from '@/components/ui/InputMoeda';
 import { formatarMoeda, formatarPorcentagem, arredondarPreco, getTipoProdutoLabel } from '@/lib/formatters';
 import { useNavigate } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Button } from '@/components/ui/button';
+
+interface TaxaSimulada {
+  nome: string;
+  tipo: string;
+  valorOriginal: number;
+  valorSimulado: number;
+}
 
 export default function Precificacao() {
   const navigate = useNavigate();
@@ -20,9 +31,12 @@ export default function Precificacao() {
   const { totalCustosFixos } = useCustosFixos();
   const { custosVariaveis } = useCustosVariaveis();
   const { vendasMensais, fatorPopular, fatorMedio, fatorPremium } = useConfiguracoes();
+  const { custoMinutoTrabalho } = useConfiguracoesNegocio();
   
   const [produtoSelecionadoId, setProdutoSelecionadoId] = useState<string>('');
   const [precoSimulado, setPrecoSimulado] = useState<number>(0);
+  const [taxasSimuladas, setTaxasSimuladas] = useState<TaxaSimulada[]>([]);
+  const [editandoTaxas, setEditandoTaxas] = useState(false);
 
   const custoFixoPorUnidade = vendasMensais > 0 ? totalCustosFixos / vendasMensais : 0;
 
@@ -44,14 +58,62 @@ export default function Precificacao() {
     });
   }, [produtos, fichas]);
 
-  // Quando selecionar produto, usar preço atual como simulado
+  // Quando selecionar produto, carregar taxas do produto
   const handleProdutoChange = (id: string) => {
     setProdutoSelecionadoId(id);
     const produto = produtos.find(p => p.id === id);
     if (produto) {
       setPrecoSimulado(Number(produto.preco_venda));
+      
+      // Carregar taxas vinculadas ao produto
+      const taxasVinculadas = produto.produtos_taxas || [];
+      const novasTaxas: TaxaSimulada[] = [];
+      
+      taxasVinculadas.forEach(t => {
+        const taxa = t.custos_variaveis;
+        if (taxa) {
+          novasTaxas.push({
+            nome: taxa.nome,
+            tipo: taxa.tipo,
+            valorOriginal: Number(taxa.valor),
+            valorSimulado: Number(taxa.valor),
+          });
+        }
+      });
+      
+      // Adicionar todas as taxas disponíveis que não estão vinculadas
+      custosVariaveis.forEach(cv => {
+        const jaExiste = novasTaxas.some(t => t.nome === cv.nome);
+        if (!jaExiste && cv.ativo) {
+          novasTaxas.push({
+            nome: cv.nome,
+            tipo: cv.tipo,
+            valorOriginal: 0, // Não está vinculada
+            valorSimulado: 0,
+          });
+        }
+      });
+      
+      setTaxasSimuladas(novasTaxas);
     }
   };
+
+  const atualizarTaxaSimulada = (nome: string, novoValor: number) => {
+    setTaxasSimuladas(prev => prev.map(t => 
+      t.nome === nome ? { ...t, valorSimulado: novoValor } : t
+    ));
+  };
+
+  // Calcular custo de mão de obra
+  const custoMaoDeObra = useMemo(() => {
+    if (!produtoSelecionado || produtoSelecionado.tipo === 'revenda') return 0;
+    
+    const tempoProducao = Number(produtoSelecionado.tempo_producao || 0);
+    const custoTotal = tempoProducao * custoMinutoTrabalho;
+    const rendimento = produtoSelecionado.rendimento || 1;
+    
+    return custoTotal / rendimento;
+  }, [produtoSelecionado, custoMinutoTrabalho]);
 
   // Calcular custo de produção
   const custoProducao = useMemo(() => {
@@ -69,34 +131,29 @@ export default function Precificacao() {
     return 0;
   }, [produtoSelecionado, fichaTecnica]);
 
-  // Taxas do produto
+  // Taxas do produto (usando valores simulados)
   const taxasProduto = useMemo(() => {
-    if (!produtoSelecionado) return { percentuais: 0, fixos: 0, lista: [] };
-    
-    const taxasVinculadas = produtoSelecionado.produtos_taxas || [];
     let totalPercentual = 0;
     let totalFixo = 0;
-    const lista: { nome: string; valor: number; tipo: string }[] = [];
     
-    taxasVinculadas.forEach(t => {
-      const taxa = t.custos_variaveis;
-      if (taxa) {
-        lista.push({ nome: taxa.nome, valor: Number(taxa.valor), tipo: taxa.tipo });
-        if (taxa.tipo === 'percentual') {
-          totalPercentual += Number(taxa.valor);
-        } else {
-          totalFixo += Number(taxa.valor);
-        }
+    taxasSimuladas.forEach(t => {
+      if (t.tipo === 'percentual') {
+        totalPercentual += t.valorSimulado;
+      } else {
+        totalFixo += t.valorSimulado;
       }
     });
     
-    return { percentuais: totalPercentual, fixos: totalFixo, lista };
-  }, [produtoSelecionado]);
+    return { percentuais: totalPercentual, fixos: totalFixo, lista: taxasSimuladas };
+  }, [taxasSimuladas]);
 
   const calculos = useMemo(() => {
     if (!produtoSelecionado || custoProducao === 0) return null;
 
     const precoVendaAtual = Number(produtoSelecionado.preco_venda);
+    
+    // Custo total incluindo mão de obra
+    const custoProducaoTotal = custoProducao + custoMaoDeObra;
     
     // Função para calcular lucros
     const calcularLucros = (preco: number) => {
@@ -104,8 +161,8 @@ export default function Precificacao() {
       const valorTaxasFixas = taxasProduto.fixos;
       const totalTaxas = valorTaxasPercentuais + valorTaxasFixas;
       
-      const lucroBruto = preco - custoProducao;
-      const lucroLiquido = preco - custoProducao - totalTaxas - custoFixoPorUnidade;
+      const lucroBruto = preco - custoProducaoTotal;
+      const lucroLiquido = preco - custoProducaoTotal - totalTaxas - custoFixoPorUnidade;
       const margemBruta = preco > 0 ? (lucroBruto / preco) * 100 : 0;
       const margemLiquida = preco > 0 ? (lucroLiquido / preco) * 100 : 0;
       
@@ -120,13 +177,13 @@ export default function Precificacao() {
     };
 
     // Preço mínimo (não ter prejuízo)
-    const custoTotal = custoProducao + taxasProduto.fixos + custoFixoPorUnidade;
+    const custoTotal = custoProducaoTotal + taxasProduto.fixos + custoFixoPorUnidade;
     const precoMinimo = taxasProduto.percentuais < 100 
       ? custoTotal / (1 - taxasProduto.percentuais / 100)
       : custoTotal * 2;
 
-    // Preços sustentáveis (markup) - aplicado sobre custo TOTAL (produção + fixo rateado)
-    const custoBase = custoProducao + custoFixoPorUnidade;
+    // Preços sustentáveis (markup) - aplicado sobre custo TOTAL (produção + mão de obra + fixo rateado)
+    const custoBase = custoProducaoTotal + custoFixoPorUnidade;
     const precoPopularRaw = custoBase * fatorPopular;
     const precoMedioRaw = custoBase * fatorMedio;
     const precoPremiumRaw = custoBase * fatorPremium;
@@ -142,7 +199,8 @@ export default function Precificacao() {
     const precoIdealPremium = Math.max(arredondarPreco(precoPremium), precoMinimo);
 
     return {
-      custoProducao,
+      custoProducao: custoProducaoTotal,
+      custoMaoDeObra,
       custoFixoPorUnidade,
       taxasProduto,
       atual: calcularLucros(precoVendaAtual),
@@ -154,7 +212,7 @@ export default function Precificacao() {
         premium: { sustentavel: precoPremium, ideal: precoIdealPremium },
       },
     };
-  }, [produtoSelecionado, fichaTecnica, custoProducao, precoSimulado, taxasProduto, custoFixoPorUnidade, fatorPopular, fatorMedio, fatorPremium]);
+  }, [produtoSelecionado, fichaTecnica, custoProducao, custoMaoDeObra, precoSimulado, taxasProduto, custoFixoPorUnidade, fatorPopular, fatorMedio, fatorPremium]);
 
   const isLoading = loadingProdutos || loadingFichas;
 
@@ -233,19 +291,81 @@ export default function Precificacao() {
 
       {calculos && (
         <>
+          {/* Taxas Editáveis para Simulação */}
+          {taxasSimuladas.length > 0 && (
+            <Collapsible open={editandoTaxas} onOpenChange={setEditandoTaxas}>
+              <Card>
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Edit3 size={18} />
+                      Taxas para Simulação
+                    </CardTitle>
+                    <CollapsibleTrigger asChild>
+                      <Button variant="ghost" size="sm">
+                        {editandoTaxas ? 'Fechar' : 'Editar Taxas'}
+                      </Button>
+                    </CollapsibleTrigger>
+                  </div>
+                  <CardDescription>
+                    Ajuste as taxas para simular diferentes cenários (delivery, balcão, etc). As alterações não afetam os valores globais.
+                  </CardDescription>
+                </CardHeader>
+                <CollapsibleContent>
+                  <CardContent className="pt-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {taxasSimuladas.map((taxa) => (
+                        <div key={taxa.nome} className="flex items-center gap-2 p-3 bg-muted/30 rounded-lg">
+                          <div className="flex-1">
+                            <p className="text-sm font-medium">{taxa.nome}</p>
+                            <p className="text-xs text-muted-foreground">
+                              Original: {taxa.tipo === 'percentual' ? `${taxa.valorOriginal}%` : formatarMoeda(taxa.valorOriginal)}
+                            </p>
+                          </div>
+                          <Input
+                            type="number"
+                            value={taxa.valorSimulado}
+                            onChange={(e) => atualizarTaxaSimulada(taxa.nome, Number(e.target.value))}
+                            className="w-20 bg-background"
+                            step="0.1"
+                            min="0"
+                          />
+                          <span className="text-sm text-muted-foreground w-6">
+                            {taxa.tipo === 'percentual' ? '%' : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </CollapsibleContent>
+              </Card>
+            </Collapsible>
+          )}
+
           {/* Resumo de Custos */}
           <Card className="bg-muted/30">
             <CardContent className="py-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 <div className="flex items-center gap-3">
                   <div className="p-2 rounded-lg bg-destructive/10">
                     <DollarSign className="text-destructive" size={20} />
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Custo de Produção</p>
-                    <p className="text-lg font-bold text-destructive">{formatarMoeda(calculos.custoProducao)}</p>
+                    <p className="text-lg font-bold text-destructive">{formatarMoeda(custoProducao)}</p>
                   </div>
                 </div>
+                {custoMaoDeObra > 0 && (
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-lg bg-warning/10">
+                      <Clock className="text-warning" size={20} />
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Mão de Obra</p>
+                      <p className="text-lg font-bold">{formatarMoeda(custoMaoDeObra)}</p>
+                    </div>
+                  </div>
+                )}
                 <div className="flex items-center gap-3">
                   <div className="p-2 rounded-lg bg-warning/10">
                     <CircleDollarSign className="text-warning" size={20} />
@@ -404,55 +524,61 @@ export default function Precificacao() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* Popular */}
-                <button
-                  className="p-4 rounded-lg border-2 hover:border-primary hover:bg-primary/5 transition-colors text-left space-y-2"
-                  onClick={() => setPrecoSimulado(calculos.sugestoes.popular.ideal)}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl">🔴</span>
-                    <span className="font-medium">Popular</span>
+                <div className="p-4 rounded-xl bg-muted/50 border border-border">
+                  <div className="flex items-center justify-between mb-3">
+                    <Badge variant="outline" className="text-xs">Popular</Badge>
+                    <span className="text-xs text-muted-foreground">×{fatorPopular}</span>
                   </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Sustentável: {formatarMoeda(calculos.sugestoes.popular.sustentavel)}</p>
-                    <p className="text-lg font-bold text-primary">{formatarMoeda(calculos.sugestoes.popular.ideal)}</p>
+                  <div className="space-y-2">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Sustentável</p>
+                      <p className="text-lg font-semibold">{formatarMoeda(calculos.sugestoes.popular.sustentavel)}</p>
+                    </div>
+                    <div className="pt-2 border-t">
+                      <p className="text-xs text-muted-foreground">Ideal (psicológico)</p>
+                      <p className="text-xl font-bold text-primary">{formatarMoeda(calculos.sugestoes.popular.ideal)}</p>
+                    </div>
                   </div>
-                </button>
+                </div>
 
                 {/* Médio */}
-                <button
-                  className="p-4 rounded-lg border-2 hover:border-primary hover:bg-primary/5 transition-colors text-left space-y-2"
-                  onClick={() => setPrecoSimulado(calculos.sugestoes.medio.ideal)}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl">🟡</span>
-                    <span className="font-medium">Médio</span>
+                <div className="p-4 rounded-xl bg-primary/5 border border-primary/30">
+                  <div className="flex items-center justify-between mb-3">
+                    <Badge className="bg-primary text-xs">Médio</Badge>
+                    <span className="text-xs text-muted-foreground">×{fatorMedio}</span>
                   </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Sustentável: {formatarMoeda(calculos.sugestoes.medio.sustentavel)}</p>
-                    <p className="text-lg font-bold text-primary">{formatarMoeda(calculos.sugestoes.medio.ideal)}</p>
+                  <div className="space-y-2">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Sustentável</p>
+                      <p className="text-lg font-semibold">{formatarMoeda(calculos.sugestoes.medio.sustentavel)}</p>
+                    </div>
+                    <div className="pt-2 border-t">
+                      <p className="text-xs text-muted-foreground">Ideal (psicológico)</p>
+                      <p className="text-xl font-bold text-primary">{formatarMoeda(calculos.sugestoes.medio.ideal)}</p>
+                    </div>
                   </div>
-                </button>
+                </div>
 
                 {/* Premium */}
-                <button
-                  className="p-4 rounded-lg border-2 hover:border-primary hover:bg-primary/5 transition-colors text-left space-y-2"
-                  onClick={() => setPrecoSimulado(calculos.sugestoes.premium.ideal)}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl">🟢</span>
-                    <span className="font-medium">Premium</span>
+                <div className="p-4 rounded-xl bg-muted/50 border border-border">
+                  <div className="flex items-center justify-between mb-3">
+                    <Badge variant="outline" className="text-xs">Premium</Badge>
+                    <span className="text-xs text-muted-foreground">×{fatorPremium}</span>
                   </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Sustentável: {formatarMoeda(calculos.sugestoes.premium.sustentavel)}</p>
-                    <p className="text-lg font-bold text-primary">{formatarMoeda(calculos.sugestoes.premium.ideal)}</p>
+                  <div className="space-y-2">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Sustentável</p>
+                      <p className="text-lg font-semibold">{formatarMoeda(calculos.sugestoes.premium.sustentavel)}</p>
+                    </div>
+                    <div className="pt-2 border-t">
+                      <p className="text-xs text-muted-foreground">Ideal (psicológico)</p>
+                      <p className="text-xl font-bold text-primary">{formatarMoeda(calculos.sugestoes.premium.ideal)}</p>
+                    </div>
                   </div>
-                </button>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-4 text-center">
-                Clique em uma sugestão para simular esse preço. Preços ideais são arredondados para valores psicológicos (ex: R$ 9,90).
-              </p>
             </CardContent>
           </Card>
         </>

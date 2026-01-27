@@ -10,6 +10,7 @@ import Produtos from "@/pages/Produtos";
 import FichaTecnica from "@/pages/FichaTecnica";
 import Precificacao from "@/pages/Precificacao";
 import Custos from "@/pages/Custos";
+import MetasCrescimento from "@/pages/MetasCrescimento";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -24,10 +25,11 @@ const App = () => (
           <Route element={<AppLayout />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/ingredientes" element={<Ingredientes />} />
-            <Route path="/custos" element={<Custos />} />
-            <Route path="/fichas-tecnicas" element={<FichaTecnica />} />
-            <Route path="/precificacao" element={<Precificacao />} />
             <Route path="/produtos" element={<Produtos />} />
+            <Route path="/fichas-tecnicas" element={<FichaTecnica />} />
+            <Route path="/custos" element={<Custos />} />
+            <Route path="/precificacao" element={<Precificacao />} />
+            <Route path="/metas" element={<MetasCrescimento />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>

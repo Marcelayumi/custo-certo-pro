@@ -47,6 +47,7 @@ export interface Produto {
   preco_venda: number;
   custo_compra: number | null;
   rendimento: number;
+  tempo_producao: number;
   created_at: string;
   updated_at: string;
 }

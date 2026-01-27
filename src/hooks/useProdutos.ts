@@ -33,12 +33,14 @@ export function useProdutos() {
       preco_venda: number;
       custo_compra?: number | null;
       rendimento?: number;
+      tempo_producao?: number;
     }) => {
       const { data, error } = await supabase
         .from('produtos')
         .insert({
           ...produto,
           rendimento: produto.rendimento || 1,
+          tempo_producao: produto.tempo_producao || 0,
         })
         .select()
         .single();
