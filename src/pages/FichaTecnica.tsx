@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda, getUnidadeAbreviada, gerarId, getTipoProdutoLabel } from '@/lib/formatters';
+import { formatarMoeda, formatarCustoUnitario, getUnidadeAbreviada, gerarId, getTipoProdutoLabel } from '@/lib/formatters';
 import { useNavigate } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
@@ -264,7 +264,7 @@ export default function FichaTecnica() {
                           <SelectContent className="bg-popover border shadow-lg">
                             {ingredientes.map((ing) => (
                               <SelectItem key={ing.id} value={ing.id}>
-                                {ing.nome} ({formatarMoeda(Number(ing.custo_unitario))}/{getUnidadeAbreviada(ing.unidade_base)})
+                                {ing.nome} ({formatarCustoUnitario(Number(ing.custo_unitario))}/{getUnidadeAbreviada(ing.unidade_base)})
                               </SelectItem>
                             ))}
                           </SelectContent>

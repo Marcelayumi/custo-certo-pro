@@ -5,6 +5,26 @@ export function formatarMoeda(valor: number): string {
   }).format(valor);
 }
 
+// Formatar custo unitário com precisão (4-5 casas decimais, sem arredondar para cima)
+export function formatarCustoUnitario(valor: number): string {
+  if (valor === 0) return 'R$ 0,00000';
+  
+  // Determinar casas decimais necessárias (máximo 5)
+  const absValor = Math.abs(valor);
+  let decimais = 2;
+  
+  if (absValor < 0.01) decimais = 5;
+  else if (absValor < 0.1) decimais = 4;
+  else if (absValor < 1) decimais = 3;
+  
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    minimumFractionDigits: decimais,
+    maximumFractionDigits: decimais,
+  }).format(valor);
+}
+
 export function formatarPorcentagem(valor: number): string {
   return `${valor.toFixed(1)}%`;
 }
