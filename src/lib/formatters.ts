@@ -22,29 +22,87 @@ export function gerarId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substr(2);
 }
 
-export function calcularCustoUnitario(custoCompra: number, quantidadeComprada: number): number {
-  if (quantidadeComprada === 0) return 0;
-  return custoCompra / quantidadeComprada;
+export function calcularCustoUnitario(custoEmbalagem: number, quantidadeEmbalagem: number): number {
+  if (quantidadeEmbalagem === 0) return 0;
+  return custoEmbalagem / quantidadeEmbalagem;
 }
 
 export function getUnidadeLabel(unidade: string): string {
   const labels: Record<string, string> = {
-    kg: 'Quilograma (kg)',
     g: 'Grama (g)',
     ml: 'Mililitro (ml)',
-    l: 'Litro (l)',
     unidade: 'Unidade',
+    kg: 'Quilograma (kg)',
+    l: 'Litro (l)',
   };
   return labels[unidade] || unidade;
 }
 
 export function getUnidadeAbreviada(unidade: string): string {
   const abrev: Record<string, string> = {
-    kg: 'kg',
     g: 'g',
     ml: 'ml',
-    l: 'l',
     unidade: 'un',
+    kg: 'kg',
+    l: 'l',
   };
   return abrev[unidade] || unidade;
+}
+
+export function getTipoProdutoLabel(tipo: string): string {
+  const labels: Record<string, string> = {
+    unitario: 'Produzido unitário',
+    receita: 'Produzido por receita',
+    revenda: 'Comprado para revenda',
+  };
+  return labels[tipo] || tipo;
+}
+
+export function arredondarPreco(valor: number): number {
+  // Arredonda para preços psicológicos
+  const precosPsicologicos = [4.90, 5.90, 6.90, 7.90, 8.90, 9.90, 10.90, 11.90, 12.90, 13.90, 14.90, 15.90, 16.90, 17.90, 18.90, 19.90, 21.90, 22.90, 24.90, 26.90, 27.90, 29.90, 32.90, 34.90, 37.90, 39.90, 42.90, 44.90, 47.90, 49.90];
+  
+  // Encontrar o preço psicológico mais próximo
+  let melhorPreco = precosPsicologicos[0];
+  let menorDiferenca = Math.abs(valor - melhorPreco);
+  
+  for (const preco of precosPsicologicos) {
+    const diferenca = Math.abs(valor - preco);
+    if (diferenca < menorDiferenca) {
+      menorDiferenca = diferenca;
+      melhorPreco = preco;
+    }
+  }
+  
+  // Se o valor for maior que o maior preço psicológico, ajustar para .90
+  if (valor > precosPsicologicos[precosPsicologicos.length - 1]) {
+    const base = Math.floor(valor);
+    return base + 0.90;
+  }
+  
+  return melhorPreco;
+}
+
+export function calcularPrecoMinimo(
+  custoProducao: number,
+  taxasPercentuais: number,
+  custoFixoPorUnidade: number,
+  custosFixosValor: number
+): number {
+  // Preço mínimo = (Custo + CustoFixo) / (1 - Taxas%)
+  if (taxasPercentuais >= 100) return 0;
+  return (custoProducao + custoFixoPorUnidade + custosFixosValor) / (1 - taxasPercentuais / 100);
+}
+
+export function calcularMargemLiquida(
+  precoVenda: number,
+  custoProducao: number,
+  taxasPercentuais: number,
+  custoFixoPorUnidade: number,
+  custosFixosValor: number
+): number {
+  if (precoVenda === 0) return 0;
+  const valorTaxas = (precoVenda * taxasPercentuais) / 100;
+  const lucroLiquido = precoVenda - custoProducao - valorTaxas - custoFixoPorUnidade - custosFixosValor;
+  return (lucroLiquido / precoVenda) * 100;
 }

@@ -1,105 +1,123 @@
-import { useState, useMemo } from 'react';
-import { Package, DollarSign, TrendingUp, Percent, ShoppingCart } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
-import { StatCard } from '@/components/ui/StatCard';
+import { useMemo } from 'react';
+import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent } from 'lucide-react';
+import { useProdutos } from '@/hooks/useProdutos';
+import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
+import { useCustosFixos, useConfiguracoes } from '@/hooks/useCustos';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
 import { useNavigate } from 'react-router-dom';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Badge } from '@/components/ui/badge';
+
+interface ProdutoAnalisado {
+  id: string;
+  nome: string;
+  tipo: string;
+  precoVenda: number;
+  custoProducao: number;
+  margemLiquida: number;
+  lucroLiquido: number;
+  emRisco: boolean;
+}
 
 export default function Dashboard() {
-  const { dados } = useApp();
   const navigate = useNavigate();
-  
-  const [produtoSelecionadoId, setProdutoSelecionadoId] = useState<string>('');
-  const [percentualLucro, setPercentualLucro] = useState<number>(30);
-  const [taxasAdicionais, setTaxasAdicionais] = useState<number>(0);
+  const { produtos, isLoading: loadingProdutos } = useProdutos();
+  const { fichas, isLoading: loadingFichas } = useFichasTecnicas();
+  const { totalCustosFixos, isLoading: loadingCustos } = useCustosFixos();
+  const { vendasMensais } = useConfiguracoes();
 
-  const produtoSelecionado = useMemo(() => 
-    dados.produtos.find(p => p.id === produtoSelecionadoId),
-    [dados.produtos, produtoSelecionadoId]
-  );
+  const custoFixoPorUnidade = vendasMensais > 0 ? totalCustosFixos / vendasMensais : 0;
 
-  const fichaTecnica = useMemo(() => 
-    dados.fichasTecnicas.find(f => f.produtoId === produtoSelecionadoId),
-    [dados.fichasTecnicas, produtoSelecionadoId]
-  );
-
-  const calculos = useMemo(() => {
-    if (!produtoSelecionado || !fichaTecnica) {
-      return null;
-    }
-
-    const custoTotal = fichaTecnica.custoTotal;
-    const precoVenda = produtoSelecionado.precoVenda;
-    const taxaIfood = produtoSelecionado.taxaIfood;
-    
-    // Preço de venda sugerido baseado no percentual de lucro desejado
-    const precoSugerido = custoTotal / (1 - (percentualLucro / 100) - (taxaIfood / 100) - (taxasAdicionais / 100));
-    
-    // Lucro bruto (antes das taxas)
-    const lucroBruto = precoVenda - custoTotal;
-    const margemBruta = precoVenda > 0 ? (lucroBruto / precoVenda) * 100 : 0;
-    
-    // Taxas
-    const valorTaxaIfood = (precoVenda * taxaIfood) / 100;
-    const valorTaxasAdicionais = (precoVenda * taxasAdicionais) / 100;
-    const totalTaxas = valorTaxaIfood + valorTaxasAdicionais;
-    
-    // Lucro líquido
-    const lucroLiquido = lucroBruto - totalTaxas;
-    const margemLiquida = precoVenda > 0 ? (lucroLiquido / precoVenda) * 100 : 0;
-
-    return {
-      custoTotal,
-      precoVenda,
-      precoSugerido,
-      lucroBruto,
-      margemBruta,
-      valorTaxaIfood,
-      valorTaxasAdicionais,
-      totalTaxas,
-      lucroLiquido,
-      margemLiquida,
-    };
-  }, [produtoSelecionado, fichaTecnica, percentualLucro, taxasAdicionais]);
-
-  // Resumo geral
-  const resumoGeral = useMemo(() => {
-    const totalProdutos = dados.produtos.length;
-    const totalIngredientes = dados.ingredientes.length;
-    const produtosComFicha = dados.fichasTecnicas.length;
-    
-    let custoMedio = 0;
-    let lucroMedio = 0;
-    
-    if (produtosComFicha > 0) {
-      const totais = dados.fichasTecnicas.reduce((acc, ficha) => {
-        const produto = dados.produtos.find(p => p.id === ficha.produtoId);
-        if (produto) {
-          acc.custos += ficha.custoTotal;
-          acc.lucros += produto.precoVenda - ficha.custoTotal;
-        }
-        return acc;
-      }, { custos: 0, lucros: 0 });
+  // Análise de produtos
+  const produtosAnalisados: ProdutoAnalisado[] = useMemo(() => {
+    return produtos.map(produto => {
+      let custoProducao = 0;
       
-      custoMedio = totais.custos / produtosComFicha;
-      lucroMedio = totais.lucros / produtosComFicha;
-    }
-    
-    return {
-      totalProdutos,
-      totalIngredientes,
-      produtosComFicha,
-      custoMedio,
-      lucroMedio,
-    };
-  }, [dados]);
+      if (produto.tipo === 'revenda') {
+        custoProducao = Number(produto.custo_compra || 0);
+      } else {
+        const ficha = produto.fichas_tecnicas?.[0];
+        if (ficha) {
+          const rendimento = produto.rendimento || 1;
+          custoProducao = Number(ficha.custo_total) / rendimento;
+        }
+      }
 
-  if (dados.produtos.length === 0) {
+      const precoVenda = Number(produto.preco_venda);
+      
+      // Calcular taxas
+      let taxasPercentuais = 0;
+      let taxasFixas = 0;
+      produto.produtos_taxas?.forEach(t => {
+        const taxa = t.custos_variaveis;
+        if (taxa) {
+          if (taxa.tipo === 'percentual') {
+            taxasPercentuais += Number(taxa.valor);
+          } else {
+            taxasFixas += Number(taxa.valor);
+          }
+        }
+      });
+
+      const valorTaxas = (precoVenda * taxasPercentuais / 100) + taxasFixas;
+      const lucroLiquido = precoVenda - custoProducao - valorTaxas - custoFixoPorUnidade;
+      const margemLiquida = precoVenda > 0 ? (lucroLiquido / precoVenda) * 100 : 0;
+
+      return {
+        id: produto.id,
+        nome: produto.nome,
+        tipo: produto.tipo,
+        precoVenda,
+        custoProducao,
+        margemLiquida,
+        lucroLiquido,
+        emRisco: margemLiquida < 10 || lucroLiquido < 0,
+      };
+    }).filter(p => p.custoProducao > 0); // Só produtos com custo calculado
+  }, [produtos, fichas, custoFixoPorUnidade]);
+
+  // Resumo
+  const resumo = useMemo(() => {
+    if (produtosAnalisados.length === 0) {
+      return { totalProdutos: produtos.length, analisados: 0, emRisco: 0, margemMedia: 0, custoMedio: 0, maisLucrativo: null, menosLucrativo: null };
+    }
+
+    const emRisco = produtosAnalisados.filter(p => p.emRisco).length;
+    const margemMedia = produtosAnalisados.reduce((acc, p) => acc + p.margemLiquida, 0) / produtosAnalisados.length;
+    const custoMedio = produtosAnalisados.reduce((acc, p) => acc + p.custoProducao, 0) / produtosAnalisados.length;
+    
+    const ordenadosPorLucro = [...produtosAnalisados].sort((a, b) => b.lucroLiquido - a.lucroLiquido);
+    const maisLucrativo = ordenadosPorLucro[0];
+    const menosLucrativo = ordenadosPorLucro[ordenadosPorLucro.length - 1];
+
+    return {
+      totalProdutos: produtos.length,
+      analisados: produtosAnalisados.length,
+      emRisco,
+      margemMedia,
+      custoMedio,
+      maisLucrativo,
+      menosLucrativo,
+    };
+  }, [produtosAnalisados, produtos.length]);
+
+  const isLoading = loadingProdutos || loadingFichas || loadingCustos;
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <Skeleton className="h-8 w-48" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-28" />)}
+        </div>
+        <Skeleton className="h-64" />
+      </div>
+    );
+  }
+
+  if (produtos.length === 0) {
     return (
       <div className="space-y-6">
         <h1 className="page-header">Dashboard</h1>
@@ -120,156 +138,190 @@ export default function Dashboard() {
     <div className="space-y-6 animate-fade-in">
       <h1 className="page-header">Dashboard</h1>
 
-      {/* Resumo Geral */}
+      {/* Cards de Resumo */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          titulo="Total de Produtos"
-          valor={resumoGeral.totalProdutos.toString()}
-          icon={Package}
-        />
-        <StatCard
-          titulo="Ingredientes"
-          valor={resumoGeral.totalIngredientes.toString()}
-          icon={ShoppingCart}
-        />
-        <StatCard
-          titulo="Custo Médio"
-          valor={formatarMoeda(resumoGeral.custoMedio)}
-          icon={DollarSign}
-          variante="warning"
-        />
-        <StatCard
-          titulo="Lucro Bruto Médio"
-          valor={formatarMoeda(resumoGeral.lucroMedio)}
-          icon={TrendingUp}
-          variante="success"
-        />
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-primary/10">
+                <Package className="text-primary" size={20} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Total de Produtos</p>
+                <p className="text-2xl font-bold">{resumo.totalProdutos}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-destructive/10">
+                <DollarSign className="text-destructive" size={20} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Custo Médio</p>
+                <p className="text-2xl font-bold">{formatarMoeda(resumo.custoMedio)}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-success/10">
+                <Percent className="text-success" size={20} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Margem Média</p>
+                <p className="text-2xl font-bold">{formatarPorcentagem(resumo.margemMedia)}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className={resumo.emRisco > 0 ? 'border-destructive/50' : ''}>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className={`p-2 rounded-lg ${resumo.emRisco > 0 ? 'bg-destructive/20' : 'bg-muted'}`}>
+                <AlertTriangle className={resumo.emRisco > 0 ? 'text-destructive' : 'text-muted-foreground'} size={20} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Em Risco</p>
+                <p className="text-2xl font-bold">{resumo.emRisco} produtos</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Seletor de Produto */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Análise por Produto</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <Label className="input-label">Selecione o Produto</Label>
-              <Select value={produtoSelecionadoId} onValueChange={setProdutoSelecionadoId}>
-                <SelectTrigger className="bg-background">
-                  <SelectValue placeholder="Escolha um produto" />
-                </SelectTrigger>
-                <SelectContent className="bg-popover border shadow-lg">
-                  {dados.produtos.map((produto) => (
-                    <SelectItem key={produto.id} value={produto.id}>
-                      {produto.nome} - {produto.tamanho}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            
-            <div>
-              <Label className="input-label">Lucro Desejado (%)</Label>
-              <Input
-                type="number"
-                value={percentualLucro}
-                onChange={(e) => setPercentualLucro(Number(e.target.value))}
-                min={0}
-                max={100}
-                className="bg-background"
-              />
-            </div>
-            
-            <div>
-              <Label className="input-label">Outras Taxas (%)</Label>
-              <Input
-                type="number"
-                value={taxasAdicionais}
-                onChange={(e) => setTaxasAdicionais(Number(e.target.value))}
-                min={0}
-                max={100}
-                className="bg-background"
-              />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Resultados */}
-      {produtoSelecionado && fichaTecnica && calculos && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-slide-up">
-          {/* Custos */}
+      {/* Destaques */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {resumo.maisLucrativo && (
           <Card>
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <DollarSign className="text-destructive" size={20} />
-                Custos
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <TrendingUp className="text-success" size={18} />
+                Produto Mais Lucrativo
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex justify-between items-center py-2 border-b border-border">
-                <span className="text-muted-foreground">Custo Total do Produto</span>
-                <span className="font-semibold text-destructive">{formatarMoeda(calculos.custoTotal)}</span>
-              </div>
-              <div className="flex justify-between items-center py-2 border-b border-border">
-                <span className="text-muted-foreground">Preço de Venda Atual</span>
-                <span className="font-semibold">{formatarMoeda(calculos.precoVenda)}</span>
-              </div>
-              <div className="flex justify-between items-center py-2 bg-primary/5 rounded-lg px-3">
-                <span className="text-muted-foreground">Preço Sugerido ({percentualLucro}% lucro)</span>
-                <span className="font-bold text-primary">{formatarMoeda(calculos.precoSugerido)}</span>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Lucros e Taxas */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <TrendingUp className="text-success" size={20} />
-                Lucros e Taxas
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex justify-between items-center py-2 border-b border-border">
-                <span className="text-muted-foreground">Lucro Bruto</span>
-                <span className="font-semibold text-success">
-                  {formatarMoeda(calculos.lucroBruto)} ({formatarPorcentagem(calculos.margemBruta)})
-                </span>
-              </div>
-              <div className="flex justify-between items-center py-2 border-b border-border">
-                <span className="text-muted-foreground">Taxa iFood ({produtoSelecionado.taxaIfood}%)</span>
-                <span className="font-semibold text-destructive">-{formatarMoeda(calculos.valorTaxaIfood)}</span>
-              </div>
-              {taxasAdicionais > 0 && (
-                <div className="flex justify-between items-center py-2 border-b border-border">
-                  <span className="text-muted-foreground">Outras Taxas ({taxasAdicionais}%)</span>
-                  <span className="font-semibold text-destructive">-{formatarMoeda(calculos.valorTaxasAdicionais)}</span>
+            <CardContent>
+              <div className="flex justify-between items-center">
+                <div>
+                  <p className="font-semibold text-lg">{resumo.maisLucrativo.nome}</p>
+                  <p className="text-sm text-muted-foreground">
+                    Lucro: {formatarMoeda(resumo.maisLucrativo.lucroLiquido)} ({formatarPorcentagem(resumo.maisLucrativo.margemLiquida)})
+                  </p>
                 </div>
-              )}
-              <div className="flex justify-between items-center py-2 bg-success/10 rounded-lg px-3">
-                <span className="font-medium">Lucro Líquido</span>
-                <span className={`font-bold ${calculos.lucroLiquido >= 0 ? 'text-success' : 'text-destructive'}`}>
-                  {formatarMoeda(calculos.lucroLiquido)} ({formatarPorcentagem(calculos.margemLiquida)})
-                </span>
+                <Badge className="bg-success">{formatarMoeda(resumo.maisLucrativo.lucroLiquido)}/un</Badge>
               </div>
             </CardContent>
           </Card>
-        </div>
+        )}
+
+        {resumo.menosLucrativo && resumo.maisLucrativo?.id !== resumo.menosLucrativo?.id && (
+          <Card className={resumo.menosLucrativo.emRisco ? 'border-destructive/50' : ''}>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <TrendingDown className={resumo.menosLucrativo.emRisco ? 'text-destructive' : 'text-warning'} size={18} />
+                Produto com Menor Margem
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex justify-between items-center">
+                <div>
+                  <p className="font-semibold text-lg">{resumo.menosLucrativo.nome}</p>
+                  <p className="text-sm text-muted-foreground">
+                    Lucro: {formatarMoeda(resumo.menosLucrativo.lucroLiquido)} ({formatarPorcentagem(resumo.menosLucrativo.margemLiquida)})
+                  </p>
+                </div>
+                <Badge variant={resumo.menosLucrativo.emRisco ? 'destructive' : 'outline'}>
+                  {formatarMoeda(resumo.menosLucrativo.lucroLiquido)}/un
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      {/* Lista de Produtos em Risco */}
+      {resumo.emRisco > 0 && (
+        <Card className="border-destructive/30">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <AlertTriangle className="text-destructive" size={20} />
+              Produtos com Risco de Prejuízo
+            </CardTitle>
+            <CardDescription>
+              Produtos com margem líquida abaixo de 10% ou com prejuízo
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {produtosAnalisados.filter(p => p.emRisco).map(produto => (
+                <div key={produto.id} className="flex items-center justify-between p-3 bg-destructive/5 rounded-lg">
+                  <div>
+                    <p className="font-medium">{produto.nome}</p>
+                    <p className="text-sm text-muted-foreground">
+                      Custo: {formatarMoeda(produto.custoProducao)} | Venda: {formatarMoeda(produto.precoVenda)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className={`font-bold ${produto.lucroLiquido < 0 ? 'text-destructive' : 'text-warning'}`}>
+                      {formatarMoeda(produto.lucroLiquido)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatarPorcentagem(produto.margemLiquida)} margem
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
-      {produtoSelecionado && !fichaTecnica && (
-        <Card className="bg-warning/10 border-warning/30">
-          <CardContent className="py-6">
-            <div className="flex items-center gap-3">
-              <Percent className="text-warning" size={24} />
-              <div>
-                <p className="font-medium">Ficha técnica não encontrada</p>
-                <p className="text-sm text-muted-foreground">
-                  Cadastre a ficha técnica deste produto para ver os cálculos de custo e lucro.
-                </p>
-              </div>
+      {/* Lista de todos os produtos analisados */}
+      {produtosAnalisados.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Visão Geral dos Produtos</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b">
+                    <th className="text-left py-2 font-medium">Produto</th>
+                    <th className="text-right py-2 font-medium">Custo</th>
+                    <th className="text-right py-2 font-medium">Venda</th>
+                    <th className="text-right py-2 font-medium">Lucro</th>
+                    <th className="text-right py-2 font-medium">Margem</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {produtosAnalisados.sort((a, b) => b.margemLiquida - a.margemLiquida).map(produto => (
+                    <tr key={produto.id} className="border-b last:border-0">
+                      <td className="py-2">
+                        <div className="flex items-center gap-2">
+                          <span>{produto.nome}</span>
+                          {produto.emRisco && <AlertTriangle className="text-destructive" size={14} />}
+                        </div>
+                      </td>
+                      <td className="text-right py-2 text-destructive">{formatarMoeda(produto.custoProducao)}</td>
+                      <td className="text-right py-2">{formatarMoeda(produto.precoVenda)}</td>
+                      <td className={`text-right py-2 font-medium ${produto.lucroLiquido >= 0 ? 'text-success' : 'text-destructive'}`}>
+                        {formatarMoeda(produto.lucroLiquido)}
+                      </td>
+                      <td className={`text-right py-2 ${produto.margemLiquida >= 20 ? 'text-success' : produto.margemLiquida >= 10 ? 'text-warning' : 'text-destructive'}`}>
+                        {formatarPorcentagem(produto.margemLiquida)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </CardContent>
         </Card>

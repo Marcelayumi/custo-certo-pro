@@ -8,16 +8,18 @@ import {
   Calculator,
   Menu,
   X,
-  ChefHat
+  ChefHat,
+  Settings
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const menuItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/ingredientes', icon: Carrot, label: 'Ingredientes' },
-  { to: '/produtos', icon: Package, label: 'Produtos' },
-  { to: '/ficha-tecnica', icon: FileText, label: 'Ficha Técnica' },
+  { to: '/custos', icon: Settings, label: 'Custos Fixos e Variáveis' },
+  { to: '/fichas-tecnicas', icon: FileText, label: 'Fichas Técnicas' },
   { to: '/precificacao', icon: Calculator, label: 'Precificação' },
+  { to: '/produtos', icon: Package, label: 'Produtos' },
 ];
 
 export function AppLayout() {
@@ -35,7 +37,7 @@ export function AppLayout() {
         </button>
         <div className="flex items-center gap-2 ml-3">
           <ChefHat className="text-primary" size={24} />
-          <span className="font-display font-bold text-sidebar-foreground">Custo Certo</span>
+          <span className="font-display font-bold text-sidebar-foreground">CustoCerto</span>
         </div>
       </header>
 
@@ -59,7 +61,7 @@ export function AppLayout() {
               <ChefHat className="text-primary-foreground" size={22} />
             </div>
             <div>
-              <h1 className="font-display font-bold text-sidebar-foreground text-lg">Custo Certo</h1>
+              <h1 className="font-display font-bold text-sidebar-foreground text-lg">CustoCerto</h1>
               <p className="text-xs text-sidebar-foreground/60">Gestão de Custos</p>
             </div>
           </div>
@@ -78,14 +80,14 @@ export function AppLayout() {
               )}
             >
               <item.icon size={20} />
-              <span>{item.label}</span>
+              <span className="text-sm">{item.label}</span>
             </NavLink>
           ))}
         </nav>
 
         <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-sidebar-border">
           <p className="text-xs text-sidebar-foreground/50 text-center">
-            Versão 1.0.0
+            Versão 2.0.0
           </p>
         </div>
       </aside>

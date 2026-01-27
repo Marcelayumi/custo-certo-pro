@@ -1,14 +1,17 @@
-import { useState } from 'react';
-import { Plus, Pencil, Trash2, Package, Save, X } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useState, useMemo } from 'react';
+import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle } from 'lucide-react';
+import { useProdutos, useProdutosTaxas } from '@/hooks/useProdutos';
+import { useCustosVariaveis } from '@/hooks/useCustos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
-import type { Produto } from '@/types';
+import { formatarMoeda, getTipoProdutoLabel } from '@/lib/formatters';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Checkbox } from '@/components/ui/checkbox';
+import type { Produto, TipoProduto } from '@/types';
 import {
   Dialog,
   DialogContent,
@@ -26,27 +29,41 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Badge } from '@/components/ui/badge';
 
 interface FormProduto {
   nome: string;
-  tamanho: string;
-  precoVenda: number;
-  taxaIfood: number;
+  tipo: TipoProduto;
+  preco_venda: number;
+  custo_compra: number | null;
+  rendimento: number;
+  taxas_selecionadas: string[];
 }
 
 const formInicial: FormProduto = {
   nome: '',
-  tamanho: '',
-  precoVenda: 0,
-  taxaIfood: 12,
+  tipo: 'unitario',
+  preco_venda: 0,
+  custo_compra: null,
+  rendimento: 1,
+  taxas_selecionadas: [],
 };
 
 export default function Produtos() {
-  const { dados, adicionarProduto, atualizarProduto, removerProduto } = useApp();
+  const { produtos, isLoading, adicionar, atualizar, remover, adicionando, atualizando } = useProdutos();
+  const { custosVariaveis } = useCustosVariaveis();
+  const { sincronizarTaxas } = useProdutosTaxas();
+  
   const [dialogAberto, setDialogAberto] = useState(false);
-  const [produtoEditando, setProdutoEditando] = useState<Produto | null>(null);
-  const [produtoExcluir, setProdutoExcluir] = useState<Produto | null>(null);
+  const [produtoEditando, setProdutoEditando] = useState<typeof produtos[0] | null>(null);
+  const [produtoExcluir, setProdutoExcluir] = useState<typeof produtos[0] | null>(null);
   const [form, setForm] = useState<FormProduto>(formInicial);
+
+  const taxasPercentuais = useMemo(() => 
+    custosVariaveis.filter(c => c.tipo === 'percentual' && c.ativo),
+    [custosVariaveis]
+  );
 
   const abrirDialogNovo = () => {
     setProdutoEditando(null);
@@ -54,24 +71,40 @@ export default function Produtos() {
     setDialogAberto(true);
   };
 
-  const abrirDialogEditar = (produto: Produto) => {
+  const abrirDialogEditar = (produto: typeof produtos[0]) => {
     setProdutoEditando(produto);
     setForm({
       nome: produto.nome,
-      tamanho: produto.tamanho,
-      precoVenda: produto.precoVenda,
-      taxaIfood: produto.taxaIfood,
+      tipo: produto.tipo as TipoProduto,
+      preco_venda: Number(produto.preco_venda),
+      custo_compra: produto.custo_compra ? Number(produto.custo_compra) : null,
+      rendimento: produto.rendimento || 1,
+      taxas_selecionadas: produto.produtos_taxas?.map(t => t.custo_variavel_id) || [],
     });
     setDialogAberto(true);
   };
 
-  const salvar = () => {
-    if (!form.nome.trim() || !form.tamanho.trim()) return;
+  const salvar = async () => {
+    if (!form.nome.trim() || !form.tipo) return;
 
     if (produtoEditando) {
-      atualizarProduto(produtoEditando.id, form);
+      atualizar({ 
+        id: produtoEditando.id, 
+        nome: form.nome,
+        tipo: form.tipo,
+        preco_venda: form.preco_venda,
+        custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
+        rendimento: form.tipo === 'receita' ? form.rendimento : 1,
+      });
+      await sincronizarTaxas(produtoEditando.id, form.taxas_selecionadas);
     } else {
-      adicionarProduto(form);
+      adicionar({
+        nome: form.nome,
+        tipo: form.tipo,
+        preco_venda: form.preco_venda,
+        custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
+        rendimento: form.tipo === 'receita' ? form.rendimento : 1,
+      });
     }
     setDialogAberto(false);
     setForm(formInicial);
@@ -79,10 +112,35 @@ export default function Produtos() {
 
   const confirmarExclusao = () => {
     if (produtoExcluir) {
-      removerProduto(produtoExcluir.id);
+      remover(produtoExcluir.id);
       setProdutoExcluir(null);
     }
   };
+
+  const toggleTaxa = (taxaId: string) => {
+    setForm(prev => ({
+      ...prev,
+      taxas_selecionadas: prev.taxas_selecionadas.includes(taxaId)
+        ? prev.taxas_selecionadas.filter(id => id !== taxaId)
+        : [...prev.taxas_selecionadas, taxaId]
+    }));
+  };
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-10 w-40" />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-48" />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -94,7 +152,7 @@ export default function Produtos() {
         </Button>
       </div>
 
-      {dados.produtos.length === 0 ? (
+      {produtos.length === 0 ? (
         <EmptyState
           icon={Package}
           titulo="Nenhum produto cadastrado"
@@ -106,19 +164,25 @@ export default function Produtos() {
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {dados.produtos.map((produto) => {
-            const fichaTecnica = dados.fichasTecnicas.find(f => f.produtoId === produto.id);
+          {produtos.map((produto) => {
+            const fichaTecnica = produto.fichas_tecnicas?.[0];
             const temFicha = !!fichaTecnica;
+            const precisaFicha = produto.tipo !== 'revenda';
+            const custoProducao = produto.tipo === 'revenda' 
+              ? Number(produto.custo_compra || 0)
+              : fichaTecnica?.custo_total 
+                ? Number(fichaTecnica.custo_total) / (produto.rendimento || 1)
+                : 0;
             
             return (
               <Card key={produto.id} className="animate-fade-in">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center justify-between">
-                    <div className="truncate">
+                    <div className="truncate flex items-center gap-2">
                       <span>{produto.nome}</span>
-                      <span className="text-sm font-normal text-muted-foreground ml-2">
-                        {produto.tamanho}
-                      </span>
+                      <Badge variant="outline" className="text-xs font-normal">
+                        {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
+                      </Badge>
                     </div>
                     <div className="flex gap-1">
                       <Button
@@ -143,23 +207,36 @@ export default function Produtos() {
                 <CardContent className="space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Preço de Venda</span>
-                    <span className="font-semibold">{formatarMoeda(produto.precoVenda)}</span>
+                    <span className="font-semibold">{formatarMoeda(Number(produto.preco_venda))}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Taxa iFood</span>
-                    <span>{formatarPorcentagem(produto.taxaIfood)}</span>
-                  </div>
-                  {temFicha && fichaTecnica && (
-                    <div className="flex justify-between pt-2 border-t border-border">
-                      <span className="text-muted-foreground">Custo Total</span>
-                      <span className="font-semibold text-destructive">
-                        {formatarMoeda(fichaTecnica.custoTotal)}
+                  {produto.tipo === 'receita' && produto.rendimento > 1 && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Rendimento</span>
+                      <span>{produto.rendimento} unidades</span>
+                    </div>
+                  )}
+                  {produto.produtos_taxas && produto.produtos_taxas.length > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Taxas</span>
+                      <span className="text-xs">
+                        {produto.produtos_taxas.map(t => t.custos_variaveis?.nome).join(', ')}
                       </span>
                     </div>
                   )}
-                  {!temFicha && (
+                  {(temFicha || produto.tipo === 'revenda') && (
+                    <div className="flex justify-between pt-2 border-t border-border">
+                      <span className="text-muted-foreground">Custo Unitário</span>
+                      <span className="font-semibold text-destructive">
+                        {formatarMoeda(custoProducao)}
+                      </span>
+                    </div>
+                  )}
+                  {precisaFicha && !temFicha && (
                     <div className="pt-2 border-t border-border">
-                      <span className="text-xs text-warning">⚠️ Sem ficha técnica</span>
+                      <span className="text-xs text-warning flex items-center gap-1">
+                        <AlertTriangle size={14} />
+                        Precisa de ficha técnica
+                      </span>
                     </div>
                   )}
                 </CardContent>
@@ -171,7 +248,7 @@ export default function Produtos() {
 
       {/* Dialog de Cadastro/Edição */}
       <Dialog open={dialogAberto} onOpenChange={setDialogAberto}>
-        <DialogContent className="sm:max-w-md bg-card">
+        <DialogContent className="sm:max-w-lg bg-card max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {produtoEditando ? 'Editar Produto' : 'Novo Produto'}
@@ -181,54 +258,106 @@ export default function Produtos() {
             <div>
               <Label className="input-label">Nome do Produto</Label>
               <Input
-                placeholder="Ex: Açaí"
+                placeholder="Ex: Açaí 500ml"
                 value={form.nome}
                 onChange={(e) => setForm({ ...form, nome: e.target.value })}
                 className="bg-background"
               />
             </div>
+            
             <div>
-              <Label className="input-label">Tamanho</Label>
-              <Input
-                placeholder="Ex: 300ml, 500ml, Grande"
-                value={form.tamanho}
-                onChange={(e) => setForm({ ...form, tamanho: e.target.value })}
-                className="bg-background"
-              />
+              <Label className="input-label">Tipo de Produto</Label>
+              <RadioGroup 
+                value={form.tipo} 
+                onValueChange={(value: TipoProduto) => setForm({ ...form, tipo: value })}
+                className="mt-2 space-y-2"
+              >
+                <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background">
+                  <RadioGroupItem value="unitario" id="unitario" />
+                  <div className="flex-1">
+                    <Label htmlFor="unitario" className="cursor-pointer font-medium">Produzido unitário</Label>
+                    <p className="text-xs text-muted-foreground">1 ficha técnica = 1 unidade vendida</p>
+                  </div>
+                </div>
+                <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background">
+                  <RadioGroupItem value="receita" id="receita" />
+                  <div className="flex-1">
+                    <Label htmlFor="receita" className="cursor-pointer font-medium">Produzido por receita (lote)</Label>
+                    <p className="text-xs text-muted-foreground">1 ficha técnica = várias unidades</p>
+                  </div>
+                </div>
+                <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background">
+                  <RadioGroupItem value="revenda" id="revenda" />
+                  <div className="flex-1">
+                    <Label htmlFor="revenda" className="cursor-pointer font-medium">Comprado para revenda</Label>
+                    <p className="text-xs text-muted-foreground">Sem ficha técnica, custo direto</p>
+                  </div>
+                </div>
+              </RadioGroup>
             </div>
+
+            {form.tipo === 'receita' && (
+              <div>
+                <Label className="input-label">Quantas unidades essa receita rende?</Label>
+                <Input
+                  type="number"
+                  placeholder="Ex: 10"
+                  value={form.rendimento || ''}
+                  onChange={(e) => setForm({ ...form, rendimento: Number(e.target.value) || 1 })}
+                  className="bg-background"
+                  min={1}
+                />
+              </div>
+            )}
+
+            {form.tipo === 'revenda' && (
+              <div>
+                <Label className="input-label">Custo de Compra (por unidade)</Label>
+                <InputMoeda
+                  value={form.custo_compra || 0}
+                  onChange={(valor) => setForm({ ...form, custo_compra: valor })}
+                  className="bg-background"
+                />
+              </div>
+            )}
+
             <div>
               <Label className="input-label">Preço de Venda</Label>
               <InputMoeda
-                value={form.precoVenda}
-                onChange={(valor) => setForm({ ...form, precoVenda: valor })}
+                value={form.preco_venda}
+                onChange={(valor) => setForm({ ...form, preco_venda: valor })}
                 className="bg-background"
               />
             </div>
-            <div>
-              <Label className="input-label">Taxa iFood (%)</Label>
-              <Input
-                type="number"
-                placeholder="Ex: 12"
-                value={form.taxaIfood}
-                onChange={(e) => setForm({ ...form, taxaIfood: Number(e.target.value) })}
-                className="bg-background"
-                min={0}
-                max={100}
-                step="0.1"
-              />
-              <p className="text-xs text-muted-foreground mt-1">
-                Deixe em 0 se não vender pelo iFood
-              </p>
-            </div>
+
+            {produtoEditando && taxasPercentuais.length > 0 && (
+              <div>
+                <Label className="input-label">Taxas Aplicáveis</Label>
+                <div className="mt-2 space-y-2">
+                  {taxasPercentuais.map((taxa) => (
+                    <div key={taxa.id} className="flex items-center space-x-2">
+                      <Checkbox 
+                        id={taxa.id} 
+                        checked={form.taxas_selecionadas.includes(taxa.id)}
+                        onCheckedChange={() => toggleTaxa(taxa.id)}
+                      />
+                      <Label htmlFor={taxa.id} className="cursor-pointer text-sm">
+                        {taxa.nome} ({taxa.valor}%)
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setDialogAberto(false)}>
               <X size={16} className="mr-2" />
               Cancelar
             </Button>
-            <Button onClick={salvar} disabled={!form.nome.trim() || !form.tamanho.trim()}>
+            <Button onClick={salvar} disabled={!form.nome.trim() || !form.tipo || adicionando || atualizando}>
               <Save size={16} className="mr-2" />
-              Salvar
+              {adicionando || atualizando ? 'Salvando...' : 'Salvar'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -240,7 +369,7 @@ export default function Produtos() {
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir produto?</AlertDialogTitle>
             <AlertDialogDescription>
-              Tem certeza que deseja excluir "{produtoExcluir?.nome} - {produtoExcluir?.tamanho}"? 
+              Tem certeza que deseja excluir "{produtoExcluir?.nome}"? 
               A ficha técnica associada também será excluída. Esta ação não pode ser desfeita.
             </AlertDialogDescription>
           </AlertDialogHeader>
