@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { FichaTecnica, ItemFichaTecnica, Ingrediente } from '@/types';
 import { toast } from 'sonner';
@@ -34,9 +35,9 @@ export function useFichasTecnicas() {
     },
   });
 
-  const obterFichaPorProduto = (produtoId: string) => {
+  const obterFichaPorProduto = useCallback((produtoId: string) => {
     return fichas.find(f => f.produto_id === produtoId);
-  };
+  }, [fichas]);
 
   const salvarMutation = useMutation({
     mutationFn: async ({

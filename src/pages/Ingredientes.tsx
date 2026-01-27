@@ -15,6 +15,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
@@ -189,6 +190,11 @@ export default function Ingredientes() {
             <DialogTitle>
               {ingredienteEditando ? 'Editar Ingrediente' : 'Novo Ingrediente'}
             </DialogTitle>
+            <DialogDescription>
+              {ingredienteEditando 
+                ? 'Atualize as informações do ingrediente.' 
+                : 'Preencha os dados do novo ingrediente.'}
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div>
