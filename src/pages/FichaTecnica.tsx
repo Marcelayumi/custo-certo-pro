@@ -84,7 +84,7 @@ export default function FichaTecnica() {
     if (ingredientes.length === 0) {
       return;
     }
-    setItens([...itens, {
+    setItens(prevItens => [...prevItens, {
       tempId: gerarId(),
       ingrediente_id: '',
       quantidade: 0,
@@ -259,14 +259,20 @@ export default function FichaTecnica() {
                           onValueChange={(valor) => atualizarItem(item.tempId, 'ingrediente_id', valor)}
                         >
                           <SelectTrigger className="bg-background">
-                            <SelectValue placeholder="Selecione" />
+                            <SelectValue placeholder="Selecione ingrediente" />
                           </SelectTrigger>
-                          <SelectContent className="bg-popover border shadow-lg">
-                            {ingredientes.map((ing) => (
-                              <SelectItem key={ing.id} value={ing.id}>
-                                {ing.nome} ({formatarCustoUnitario(Number(ing.custo_unitario))}/{getUnidadeAbreviada(ing.unidade_base)})
-                              </SelectItem>
-                            ))}
+                          <SelectContent className="bg-popover border shadow-lg z-50 max-h-60 overflow-y-auto">
+                            {ingredientes.length > 0 ? (
+                              ingredientes.map((ing) => (
+                                <SelectItem key={ing.id} value={ing.id}>
+                                  {ing.nome} ({formatarCustoUnitario(Number(ing.custo_unitario))}/{getUnidadeAbreviada(ing.unidade_base)})
+                                </SelectItem>
+                              ))
+                            ) : (
+                              <div className="px-2 py-4 text-sm text-muted-foreground text-center">
+                                Nenhum ingrediente cadastrado
+                              </div>
+                            )}
                           </SelectContent>
                         </Select>
                       </div>
