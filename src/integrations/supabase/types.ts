@@ -38,6 +38,33 @@ export type Database = {
         }
         Relationships: []
       }
+      configuracoes_negocio: {
+        Row: {
+          created_at: string
+          custo_hora_trabalho: number
+          id: string
+          meta_faturamento_mensal: number
+          updated_at: string
+          volume_mensal_estimado: number
+        }
+        Insert: {
+          created_at?: string
+          custo_hora_trabalho?: number
+          id?: string
+          meta_faturamento_mensal?: number
+          updated_at?: string
+          volume_mensal_estimado?: number
+        }
+        Update: {
+          created_at?: string
+          custo_hora_trabalho?: number
+          id?: string
+          meta_faturamento_mensal?: number
+          updated_at?: string
+          volume_mensal_estimado?: number
+        }
+        Relationships: []
+      }
       custos_fixos: {
         Row: {
           ativo: boolean
@@ -92,6 +119,39 @@ export type Database = {
           tipo?: string
           updated_at?: string
           valor?: number
+        }
+        Relationships: []
+      }
+      faturamento_diario: {
+        Row: {
+          created_at: string
+          credito: number | null
+          data: string
+          debito: number | null
+          dinheiro: number | null
+          id: string
+          total: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          credito?: number | null
+          data: string
+          debito?: number | null
+          dinheiro?: number | null
+          id?: string
+          total?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          credito?: number | null
+          data?: string
+          debito?: number | null
+          dinheiro?: number | null
+          id?: string
+          total?: number
+          updated_at?: string
         }
         Relationships: []
       }
@@ -213,6 +273,7 @@ export type Database = {
           nome: string
           preco_venda: number
           rendimento: number | null
+          tempo_producao: number | null
           tipo: string
           updated_at: string
         }
@@ -223,6 +284,7 @@ export type Database = {
           nome: string
           preco_venda?: number
           rendimento?: number | null
+          tempo_producao?: number | null
           tipo: string
           updated_at?: string
         }
@@ -233,6 +295,7 @@ export type Database = {
           nome?: string
           preco_venda?: number
           rendimento?: number | null
+          tempo_producao?: number | null
           tipo?: string
           updated_at?: string
         }

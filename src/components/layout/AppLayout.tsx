@@ -9,17 +9,19 @@ import {
   Menu,
   X,
   ChefHat,
-  Settings
+  Settings,
+  Target
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const menuItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/ingredientes', icon: Carrot, label: 'Ingredientes' },
-  { to: '/custos', icon: Settings, label: 'Custos Fixos e Variáveis' },
-  { to: '/fichas-tecnicas', icon: FileText, label: 'Fichas Técnicas' },
-  { to: '/precificacao', icon: Calculator, label: 'Precificação' },
   { to: '/produtos', icon: Package, label: 'Produtos' },
+  { to: '/fichas-tecnicas', icon: FileText, label: 'Fichas Técnicas' },
+  { to: '/custos', icon: Settings, label: 'Custos Fixos e Variáveis' },
+  { to: '/precificacao', icon: Calculator, label: 'Precificação' },
+  { to: '/metas', icon: Target, label: 'Metas & Crescimento' },
 ];
 
 export function AppLayout() {
