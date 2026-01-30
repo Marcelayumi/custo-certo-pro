@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, CircleDollarSign, Clock, Edit3 } from 'lucide-react';
+import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, CircleDollarSign, Clock, Edit3, Info, PackageOpen } from 'lucide-react';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
@@ -10,12 +10,13 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda, formatarPorcentagem, arredondarPreco, getTipoProdutoLabel } from '@/lib/formatters';
+import { formatarMoeda, formatarPorcentagem, getTipoProdutoLabel } from '@/lib/formatters';
 import { useNavigate } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 
 interface TaxaSimulada {
   nome: string;
@@ -30,13 +31,18 @@ export default function Precificacao() {
   const { fichas, isLoading: loadingFichas } = useFichasTecnicas();
   const { totalCustosFixos } = useCustosFixos();
   const { custosVariaveis } = useCustosVariaveis();
-  const { vendasMensais, fatorPopular, fatorMedio, fatorPremium } = useConfiguracoes();
+  const { vendasMensais } = useConfiguracoes();
   const { custoMinutoTrabalho } = useConfiguracoesNegocio();
   
   const [produtoSelecionadoId, setProdutoSelecionadoId] = useState<string>('');
   const [precoSimulado, setPrecoSimulado] = useState<number>(0);
+  const [lucroDesejado, setLucroDesejado] = useState<number>(0);
   const [taxasSimuladas, setTaxasSimuladas] = useState<TaxaSimulada[]>([]);
   const [editandoTaxas, setEditandoTaxas] = useState(false);
+  
+  // Custos adicionais editáveis diretamente na precificação
+  const [custoEmbalagem, setCustoEmbalagem] = useState<number>(0);
+  const [custoDescartaveis, setCustoDescartaveis] = useState<number>(0);
 
   const custoFixoPorUnidade = vendasMensais > 0 ? totalCustosFixos / vendasMensais : 0;
 
@@ -58,12 +64,17 @@ export default function Precificacao() {
     });
   }, [produtos, fichas]);
 
-  // Quando selecionar produto, carregar taxas do produto
+  // Quando selecionar produto, carregar taxas e custos do produto
   const handleProdutoChange = (id: string) => {
     setProdutoSelecionadoId(id);
     const produto = produtos.find(p => p.id === id);
+    const ficha = fichas.find(f => f.produto_id === id);
+    
     if (produto) {
       setPrecoSimulado(Number(produto.preco_venda));
+      setLucroDesejado(0);
+      setCustoEmbalagem(ficha ? Number(ficha.custo_embalagem || 0) : 0);
+      setCustoDescartaveis(0);
       
       // Carregar taxas vinculadas ao produto
       const taxasVinculadas = produto.produtos_taxas || [];
@@ -104,7 +115,7 @@ export default function Precificacao() {
     ));
   };
 
-  // Calcular custo de mão de obra
+  // Calcular custo de mão de obra (somente para produtos produzidos)
   const custoMaoDeObra = useMemo(() => {
     if (!produtoSelecionado || produtoSelecionado.tipo === 'revenda') return 0;
     
@@ -115,8 +126,8 @@ export default function Precificacao() {
     return custoTotal / rendimento;
   }, [produtoSelecionado, custoMinutoTrabalho]);
 
-  // Calcular custo de produção
-  const custoProducao = useMemo(() => {
+  // Calcular custo de produção base
+  const custoProducaoBase = useMemo(() => {
     if (!produtoSelecionado) return 0;
     
     if (produtoSelecionado.tipo === 'revenda') {
@@ -147,72 +158,60 @@ export default function Precificacao() {
     return { percentuais: totalPercentual, fixos: totalFixo, lista: taxasSimuladas };
   }, [taxasSimuladas]);
 
+  // Custo total do produto (sem custo fixo rateado)
+  const custoTotalProduto = useMemo(() => {
+    return custoProducaoBase + custoMaoDeObra + custoEmbalagem + custoDescartaveis;
+  }, [custoProducaoBase, custoMaoDeObra, custoEmbalagem, custoDescartaveis]);
+
+  // Calcular preço sugerido baseado no lucro desejado
+  const precoSugerido = useMemo(() => {
+    if (lucroDesejado <= 0) return 0;
+    
+    // Preço = (Custo + Lucro + Taxas Fixas) / (1 - Taxas Percentuais%)
+    const custoMaisTaxasFixas = custoTotalProduto + lucroDesejado + taxasProduto.fixos;
+    const divisor = 1 - (taxasProduto.percentuais / 100);
+    
+    if (divisor <= 0) return custoMaisTaxasFixas * 2; // Proteção contra divisão por zero
+    
+    return custoMaisTaxasFixas / divisor;
+  }, [custoTotalProduto, lucroDesejado, taxasProduto]);
+
   const calculos = useMemo(() => {
-    if (!produtoSelecionado || custoProducao === 0) return null;
+    if (!produtoSelecionado || custoProducaoBase === 0) return null;
 
     const precoVendaAtual = Number(produtoSelecionado.preco_venda);
     
-    // Custo total incluindo mão de obra
-    const custoProducaoTotal = custoProducao + custoMaoDeObra;
-    
-    // Função para calcular lucros
+    // Função para calcular lucros (custo fixo é apenas informativo, não entra no cálculo principal)
     const calcularLucros = (preco: number) => {
       const valorTaxasPercentuais = (preco * taxasProduto.percentuais) / 100;
       const valorTaxasFixas = taxasProduto.fixos;
       const totalTaxas = valorTaxasPercentuais + valorTaxasFixas;
       
-      const lucroBruto = preco - custoProducaoTotal;
-      const lucroLiquido = preco - custoProducaoTotal - totalTaxas - custoFixoPorUnidade;
-      const margemBruta = preco > 0 ? (lucroBruto / preco) * 100 : 0;
+      // Lucro = Preço - Custo Total - Taxas
+      const lucroLiquido = preco - custoTotalProduto - totalTaxas;
       const margemLiquida = preco > 0 ? (lucroLiquido / preco) * 100 : 0;
       
       return {
         preco,
-        lucroBruto,
         lucroLiquido,
-        margemBruta,
         margemLiquida,
         totalTaxas,
       };
     };
 
-    // Preço mínimo (não ter prejuízo)
-    const custoTotal = custoProducaoTotal + taxasProduto.fixos + custoFixoPorUnidade;
-    const precoMinimo = taxasProduto.percentuais < 100 
-      ? custoTotal / (1 - taxasProduto.percentuais / 100)
-      : custoTotal * 2;
-
-    // Preços sustentáveis (markup) - aplicado sobre custo TOTAL (produção + mão de obra + fixo rateado)
-    const custoBase = custoProducaoTotal + custoFixoPorUnidade;
-    const precoPopularRaw = custoBase * fatorPopular;
-    const precoMedioRaw = custoBase * fatorMedio;
-    const precoPremiumRaw = custoBase * fatorPremium;
-    
-    // Garantir que sugestão nunca seja menor que preço mínimo
-    const precoPopular = Math.max(precoPopularRaw, precoMinimo);
-    const precoMedio = Math.max(precoMedioRaw, precoMinimo);
-    const precoPremium = Math.max(precoPremiumRaw, precoMinimo);
-
-    // Preços ideais (psicológicos) - também respeitam preço mínimo
-    const precoIdealPopular = Math.max(arredondarPreco(precoPopular), precoMinimo);
-    const precoIdealMedio = Math.max(arredondarPreco(precoMedio), precoMinimo);
-    const precoIdealPremium = Math.max(arredondarPreco(precoPremium), precoMinimo);
-
     return {
-      custoProducao: custoProducaoTotal,
+      custoProducaoBase,
       custoMaoDeObra,
+      custoEmbalagem,
+      custoDescartaveis,
+      custoTotalProduto,
       custoFixoPorUnidade,
       taxasProduto,
       atual: calcularLucros(precoVendaAtual),
       simulado: calcularLucros(precoSimulado),
-      precoMinimo,
-      sugestoes: {
-        popular: { sustentavel: precoPopular, ideal: precoIdealPopular },
-        medio: { sustentavel: precoMedio, ideal: precoIdealMedio },
-        premium: { sustentavel: precoPremium, ideal: precoIdealPremium },
-      },
+      precoSugerido: precoSugerido > 0 ? calcularLucros(precoSugerido) : null,
     };
-  }, [produtoSelecionado, fichaTecnica, custoProducao, custoMaoDeObra, precoSimulado, taxasProduto, custoFixoPorUnidade, fatorPopular, fatorMedio, fatorPremium]);
+  }, [produtoSelecionado, fichaTecnica, custoProducaoBase, custoMaoDeObra, custoEmbalagem, custoDescartaveis, custoTotalProduto, precoSimulado, taxasProduto, custoFixoPorUnidade, precoSugerido]);
 
   const isLoading = loadingProdutos || loadingFichas;
 
@@ -247,50 +246,134 @@ export default function Precificacao() {
     <div className="space-y-6 animate-fade-in">
       <h1 className="page-header">Precificação</h1>
 
-      {/* Seletor e Configurações */}
+      {/* Seletor de Produto */}
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Analisar Produto</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <Label className="input-label">Produto</Label>
-              <Select value={produtoSelecionadoId} onValueChange={handleProdutoChange}>
-                <SelectTrigger className="bg-background">
-                  <SelectValue placeholder="Escolha um produto" />
-                </SelectTrigger>
-                <SelectContent className="bg-popover border shadow-lg">
-                  {produtosValidos.map((produto) => (
-                    <SelectItem key={produto.id} value={produto.id}>
-                      <div className="flex items-center gap-2">
-                        <span>{produto.nome}</span>
-                        <Badge variant="outline" className="text-xs">
-                          {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
-                        </Badge>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            
-            {produtoSelecionadoId && (
-              <div>
-                <Label className="input-label">Simular Preço de Venda</Label>
-                <InputMoeda
-                  value={precoSimulado}
-                  onChange={setPrecoSimulado}
-                  className="bg-background"
-                />
-              </div>
-            )}
+          <div>
+            <Label className="input-label">Produto</Label>
+            <Select value={produtoSelecionadoId} onValueChange={handleProdutoChange}>
+              <SelectTrigger className="bg-background">
+                <SelectValue placeholder="Escolha um produto" />
+              </SelectTrigger>
+              <SelectContent className="bg-popover border shadow-lg">
+                {produtosValidos.map((produto) => (
+                  <SelectItem key={produto.id} value={produto.id}>
+                    <div className="flex items-center gap-2">
+                      <span>{produto.nome}</span>
+                      <Badge variant="outline" className="text-xs">
+                        {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
+                      </Badge>
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </CardContent>
       </Card>
 
       {calculos && (
         <>
+          {/* Resumo de Custos Detalhado */}
+          <Card className="bg-muted/30">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Composição do Custo</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-destructive/10">
+                    <DollarSign className="text-destructive" size={20} />
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Produção</p>
+                    <p className="text-lg font-bold text-destructive">{formatarMoeda(calculos.custoProducaoBase)}</p>
+                  </div>
+                </div>
+                
+                {calculos.custoMaoDeObra > 0 && (
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-lg bg-warning/10">
+                      <Clock className="text-warning" size={20} />
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Mão de Obra</p>
+                      <p className="text-lg font-bold">{formatarMoeda(calculos.custoMaoDeObra)}</p>
+                    </div>
+                  </div>
+                )}
+                
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-muted">
+                    <PackageOpen className="text-muted-foreground" size={20} />
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Embalagem</p>
+                    <p className="text-lg font-bold">{formatarMoeda(calculos.custoEmbalagem)}</p>
+                  </div>
+                </div>
+                
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-muted">
+                    <Package className="text-muted-foreground" size={20} />
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Descartáveis</p>
+                    <p className="text-lg font-bold">{formatarMoeda(calculos.custoDescartaveis)}</p>
+                  </div>
+                </div>
+                
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-primary/10">
+                    <Calculator className="text-primary" size={20} />
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Custo Total</p>
+                    <p className="text-lg font-bold text-primary">{formatarMoeda(calculos.custoTotalProduto)}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Custos editáveis */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t">
+                <div>
+                  <Label className="input-label text-xs">Custo de Embalagem (R$)</Label>
+                  <InputMoeda
+                    value={custoEmbalagem}
+                    onChange={setCustoEmbalagem}
+                    className="bg-background"
+                  />
+                </div>
+                <div>
+                  <Label className="input-label text-xs">Custo de Descartáveis (R$)</Label>
+                  <InputMoeda
+                    value={custoDescartaveis}
+                    onChange={setCustoDescartaveis}
+                    className="bg-background"
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Custo Fixo - Apenas Informativo */}
+          <Alert className="bg-muted/30 border-muted">
+            <Info className="h-4 w-4" />
+            <AlertDescription className="space-y-2">
+              <p>
+                <strong>Custo fixo médio por unidade:</strong> {formatarMoeda(calculos.custoFixoPorUnidade)}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Este valor representa uma média mensal dos custos fixos. 
+                Produtos baratos não precisam absorver esse valor individualmente. 
+                O equilíbrio acontece pelo volume e pelo mix de vendas.
+              </p>
+            </AlertDescription>
+          </Alert>
+
           {/* Taxas Editáveis para Simulação */}
           {taxasSimuladas.length > 0 && (
             <Collapsible open={editandoTaxas} onOpenChange={setEditandoTaxas}>
@@ -342,60 +425,55 @@ export default function Precificacao() {
             </Collapsible>
           )}
 
-          {/* Resumo de Custos */}
-          <Card className="bg-muted/30">
-            <CardContent className="py-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-destructive/10">
-                    <DollarSign className="text-destructive" size={20} />
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Custo de Produção</p>
-                    <p className="text-lg font-bold text-destructive">{formatarMoeda(custoProducao)}</p>
-                  </div>
+          {/* Lucro Desejado */}
+          <Card className="border-primary/30">
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <TrendingUp size={20} className="text-primary" />
+                Quanto você quer lucrar?
+              </CardTitle>
+              <CardDescription>
+                Defina o lucro desejado por unidade e veja o preço sugerido
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label className="input-label">Lucro desejado por unidade (R$)</Label>
+                  <InputMoeda
+                    value={lucroDesejado}
+                    onChange={setLucroDesejado}
+                    className="bg-background"
+                  />
                 </div>
-                {custoMaoDeObra > 0 && (
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-warning/10">
-                      <Clock className="text-warning" size={20} />
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Mão de Obra</p>
-                      <p className="text-lg font-bold">{formatarMoeda(custoMaoDeObra)}</p>
-                    </div>
-                  </div>
-                )}
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-warning/10">
-                    <CircleDollarSign className="text-warning" size={20} />
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Custo Fixo/Un</p>
-                    <p className="text-lg font-bold">{formatarMoeda(calculos.custoFixoPorUnidade)}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-muted">
-                    <Calculator className="text-muted-foreground" size={20} />
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Taxas</p>
-                    <p className="text-sm">
-                      {calculos.taxasProduto.percentuais > 0 && `${calculos.taxasProduto.percentuais}%`}
-                      {calculos.taxasProduto.fixos > 0 && ` + ${formatarMoeda(calculos.taxasProduto.fixos)}`}
-                      {calculos.taxasProduto.percentuais === 0 && calculos.taxasProduto.fixos === 0 && 'Nenhuma'}
+                
+                {precoSugerido > 0 && calculos.precoSugerido && (
+                  <div className="p-4 bg-primary/10 rounded-lg">
+                    <p className="text-sm text-muted-foreground">Preço Sugerido</p>
+                    <p className="text-2xl font-bold text-primary">{formatarMoeda(precoSugerido)}</p>
+                    <p className="text-sm text-muted-foreground">
+                      Margem: {formatarPorcentagem(calculos.precoSugerido.margemLiquida)}
                     </p>
                   </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-destructive/20">
-                    <AlertTriangle className="text-destructive" size={20} />
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Preço Mínimo</p>
-                    <p className="text-lg font-bold text-destructive">{formatarMoeda(calculos.precoMinimo)}</p>
-                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Simulador de Preço */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Simular Preço de Venda</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                <div>
+                  <Label className="input-label">Preço para Simulação</Label>
+                  <InputMoeda
+                    value={precoSimulado}
+                    onChange={setPrecoSimulado}
+                    className="bg-background"
+                  />
                 </div>
               </div>
             </CardContent>
@@ -416,34 +494,40 @@ export default function Precificacao() {
                   {formatarMoeda(calculos.atual.preco)}
                 </div>
                 
-                {calculos.atual.preco < calculos.precoMinimo && (
-                  <div className="p-2 bg-destructive/10 rounded-lg text-center text-sm text-destructive font-medium">
-                    ⚠️ Abaixo do preço mínimo!
-                  </div>
-                )}
-                
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Lucro Bruto</span>
-                    <span className={calculos.atual.lucroBruto >= 0 ? 'text-success' : 'text-destructive'}>
-                      {formatarMoeda(calculos.atual.lucroBruto)} ({formatarPorcentagem(calculos.atual.margemBruta)})
-                    </span>
+                    <span className="text-muted-foreground">Custo Total</span>
+                    <span className="text-destructive">-{formatarMoeda(calculos.custoTotalProduto)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Taxas</span>
                     <span className="text-destructive">-{formatarMoeda(calculos.atual.totalTaxas)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Custo Fixo</span>
-                    <span className="text-destructive">-{formatarMoeda(custoFixoPorUnidade)}</span>
-                  </div>
                   <div className="flex justify-between pt-2 border-t font-medium">
-                    <span>Sobra no seu bolso</span>
+                    <span>💰 Sobra no seu bolso</span>
                     <span className={calculos.atual.lucroLiquido >= 0 ? 'text-success' : 'text-destructive'}>
                       {formatarMoeda(calculos.atual.lucroLiquido)} ({formatarPorcentagem(calculos.atual.margemLiquida)})
                     </span>
                   </div>
                 </div>
+                
+                {calculos.atual.lucroLiquido < 0 && (
+                  <Alert className="bg-destructive/10 border-destructive/30">
+                    <AlertTriangle className="h-4 w-4 text-destructive" />
+                    <AlertDescription className="text-destructive text-sm">
+                      Este produto está dando prejuízo!
+                    </AlertDescription>
+                  </Alert>
+                )}
+                
+                {calculos.atual.lucroLiquido >= 0 && calculos.atual.lucroLiquido < 2 && (
+                  <Alert className="bg-warning/10 border-warning/30">
+                    <Info className="h-4 w-4 text-warning" />
+                    <AlertDescription className="text-warning text-sm">
+                      Este produto tem lucro baixo, mas pode ser estratégico para atrair clientes.
+                    </AlertDescription>
+                  </Alert>
+                )}
               </CardContent>
             </Card>
 
@@ -460,29 +544,17 @@ export default function Precificacao() {
                   {formatarMoeda(calculos.simulado.preco)}
                 </div>
                 
-                {calculos.simulado.preco < calculos.precoMinimo && (
-                  <div className="p-2 bg-destructive/10 rounded-lg text-center text-sm text-destructive font-medium">
-                    ⚠️ Abaixo do preço mínimo!
-                  </div>
-                )}
-                
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Lucro Bruto</span>
-                    <span className={calculos.simulado.lucroBruto >= 0 ? 'text-success' : 'text-destructive'}>
-                      {formatarMoeda(calculos.simulado.lucroBruto)} ({formatarPorcentagem(calculos.simulado.margemBruta)})
-                    </span>
+                    <span className="text-muted-foreground">Custo Total</span>
+                    <span className="text-destructive">-{formatarMoeda(calculos.custoTotalProduto)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Taxas</span>
                     <span className="text-destructive">-{formatarMoeda(calculos.simulado.totalTaxas)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Custo Fixo</span>
-                    <span className="text-destructive">-{formatarMoeda(custoFixoPorUnidade)}</span>
-                  </div>
                   <div className="flex justify-between pt-2 border-t font-medium">
-                    <span>Sobra no seu bolso</span>
+                    <span>💰 Sobra no seu bolso</span>
                     <span className={calculos.simulado.lucroLiquido >= 0 ? 'text-success' : 'text-destructive'}>
                       {formatarMoeda(calculos.simulado.lucroLiquido)} ({formatarPorcentagem(calculos.simulado.margemLiquida)})
                     </span>
@@ -511,76 +583,35 @@ export default function Precificacao() {
                     </div>
                   </div>
                 )}
+                
+                {calculos.simulado.lucroLiquido < 0 && (
+                  <Alert className="bg-destructive/10 border-destructive/30">
+                    <AlertTriangle className="h-4 w-4 text-destructive" />
+                    <AlertDescription className="text-destructive text-sm">
+                      Este preço resultaria em prejuízo!
+                    </AlertDescription>
+                  </Alert>
+                )}
               </CardContent>
             </Card>
           </div>
 
-          {/* Sugestões de Preço */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Sugestões de Preço</CardTitle>
-              <CardDescription>
-                Preços calculados com base no seu custo de produção e fatores de mercado configurados
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Popular */}
-                <div className="p-4 rounded-xl bg-muted/50 border border-border">
-                  <div className="flex items-center justify-between mb-3">
-                    <Badge variant="outline" className="text-xs">Popular</Badge>
-                    <span className="text-xs text-muted-foreground">×{fatorPopular}</span>
-                  </div>
-                  <div className="space-y-2">
-                    <div>
-                      <p className="text-xs text-muted-foreground">Sustentável</p>
-                      <p className="text-lg font-semibold">{formatarMoeda(calculos.sugestoes.popular.sustentavel)}</p>
-                    </div>
-                    <div className="pt-2 border-t">
-                      <p className="text-xs text-muted-foreground">Ideal (psicológico)</p>
-                      <p className="text-xl font-bold text-primary">{formatarMoeda(calculos.sugestoes.popular.ideal)}</p>
-                    </div>
-                  </div>
+          {/* Resumo de Taxas */}
+          {(calculos.taxasProduto.percentuais > 0 || calculos.taxasProduto.fixos > 0) && (
+            <Card className="bg-muted/30">
+              <CardContent className="py-4">
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Taxas aplicadas:</span>
+                  {calculos.taxasProduto.percentuais > 0 && (
+                    <Badge variant="outline">{calculos.taxasProduto.percentuais}%</Badge>
+                  )}
+                  {calculos.taxasProduto.fixos > 0 && (
+                    <Badge variant="outline">{formatarMoeda(calculos.taxasProduto.fixos)} fixo</Badge>
+                  )}
                 </div>
-
-                {/* Médio */}
-                <div className="p-4 rounded-xl bg-primary/5 border border-primary/30">
-                  <div className="flex items-center justify-between mb-3">
-                    <Badge className="bg-primary text-xs">Médio</Badge>
-                    <span className="text-xs text-muted-foreground">×{fatorMedio}</span>
-                  </div>
-                  <div className="space-y-2">
-                    <div>
-                      <p className="text-xs text-muted-foreground">Sustentável</p>
-                      <p className="text-lg font-semibold">{formatarMoeda(calculos.sugestoes.medio.sustentavel)}</p>
-                    </div>
-                    <div className="pt-2 border-t">
-                      <p className="text-xs text-muted-foreground">Ideal (psicológico)</p>
-                      <p className="text-xl font-bold text-primary">{formatarMoeda(calculos.sugestoes.medio.ideal)}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Premium */}
-                <div className="p-4 rounded-xl bg-muted/50 border border-border">
-                  <div className="flex items-center justify-between mb-3">
-                    <Badge variant="outline" className="text-xs">Premium</Badge>
-                    <span className="text-xs text-muted-foreground">×{fatorPremium}</span>
-                  </div>
-                  <div className="space-y-2">
-                    <div>
-                      <p className="text-xs text-muted-foreground">Sustentável</p>
-                      <p className="text-lg font-semibold">{formatarMoeda(calculos.sugestoes.premium.sustentavel)}</p>
-                    </div>
-                    <div className="pt-2 border-t">
-                      <p className="text-xs text-muted-foreground">Ideal (psicológico)</p>
-                      <p className="text-xl font-bold text-primary">{formatarMoeda(calculos.sugestoes.premium.ideal)}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
     </div>

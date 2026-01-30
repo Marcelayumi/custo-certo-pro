@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Plus, Pencil, Trash2, Carrot, Save, X } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { Plus, Pencil, Trash2, Carrot, Save, X, Search } from 'lucide-react';
 import { useIngredientes } from '@/hooks/useIngredientes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -56,6 +56,13 @@ export default function Ingredientes() {
   const [ingredienteEditando, setIngredienteEditando] = useState<Ingrediente | null>(null);
   const [ingredienteExcluir, setIngredienteExcluir] = useState<Ingrediente | null>(null);
   const [form, setForm] = useState<FormIngrediente>(formInicial);
+  const [busca, setBusca] = useState('');
+
+  const ingredientesFiltrados = useMemo(() => {
+    if (!busca.trim()) return ingredientes;
+    const termo = busca.toLowerCase().trim();
+    return ingredientes.filter(ing => ing.nome.toLowerCase().includes(termo));
+  }, [ingredientes, busca]);
 
   const abrirDialogNovo = () => {
     setIngredienteEditando(null);
@@ -115,7 +122,7 @@ export default function Ingredientes() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h1 className="page-header mb-0">Ingredientes</h1>
         <Button onClick={abrirDialogNovo}>
           <Plus size={18} className="mr-2" />
@@ -134,52 +141,72 @@ export default function Ingredientes() {
           }}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {ingredientes.map((ingrediente) => (
-            <Card key={ingrediente.id} className="animate-fade-in">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center justify-between">
-                  <span className="truncate">{ingrediente.nome}</span>
-                  <div className="flex gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => abrirDialogEditar(ingrediente)}
-                    >
-                      <Pencil size={16} />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-destructive hover:text-destructive"
-                      onClick={() => setIngredienteExcluir(ingrediente)}
-                    >
-                      <Trash2 size={16} />
-                    </Button>
+        <div className="space-y-4">
+          {/* Campo de busca */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" size={18} />
+            <Input
+              placeholder="Buscar ingrediente pelo nome..."
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              className="pl-10 bg-background"
+            />
+          </div>
+
+          {ingredientesFiltrados.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">
+              <Search size={32} className="mx-auto mb-2 opacity-50" />
+              <p>Nenhum ingrediente encontrado para "{busca}"</p>
+            </div>
+          ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {ingredientesFiltrados.map((ingrediente) => (
+              <Card key={ingrediente.id} className="animate-fade-in">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center justify-between">
+                    <span className="truncate">{ingrediente.nome}</span>
+                    <div className="flex gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        onClick={() => abrirDialogEditar(ingrediente)}
+                      >
+                        <Pencil size={16} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        onClick={() => setIngredienteExcluir(ingrediente)}
+                      >
+                        <Trash2 size={16} />
+                      </Button>
+                    </div>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Unidade Base</span>
+                    <span>{getUnidadeLabel(ingrediente.unidade_base)}</span>
                   </div>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Unidade Base</span>
-                  <span>{getUnidadeLabel(ingrediente.unidade_base)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Custo da Embalagem</span>
-                  <span>{formatarMoeda(Number(ingrediente.custo_embalagem))}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Quantidade</span>
-                  <span>{ingrediente.quantidade_embalagem} {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
-                </div>
-                <div className="flex justify-between pt-2 border-t border-border">
-                  <span className="font-medium">Custo por {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
-                  <span className="font-bold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Custo da Embalagem</span>
+                    <span>{formatarMoeda(Number(ingrediente.custo_embalagem))}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Quantidade</span>
+                    <span>{ingrediente.quantidade_embalagem} {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
+                  </div>
+                  <div className="flex justify-between pt-2 border-t border-border">
+                    <span className="font-medium">Custo por {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
+                    <span className="font-bold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+          )}
         </div>
       )}
 
