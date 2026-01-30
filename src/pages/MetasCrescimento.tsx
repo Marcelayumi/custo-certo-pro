@@ -1,5 +1,5 @@
-import { useState, useMemo } from 'react';
-import { Target, TrendingUp, Calendar, DollarSign, CreditCard, Banknote, ChevronDown, ChevronUp, Save, Plus, Trash2 } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { Target, TrendingUp, Calendar, DollarSign, CreditCard, Banknote, ChevronDown, ChevronUp, Save, Plus, Trash2, Zap, Clock } from 'lucide-react';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { useFaturamento } from '@/hooks/useFaturamento';
 import { useConfiguracoes } from '@/hooks/useCustos';
@@ -14,6 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 
 export default function MetasCrescimento() {
   const { 
@@ -37,8 +38,8 @@ export default function MetasCrescimento() {
     diasRestantes,
   } = useFaturamento();
 
-  const [metaInput, setMetaInput] = useState<number>(metaFaturamentoMensal);
-  const [custoHoraInput, setCustoHoraInput] = useState<number>(custoHoraTrabalho);
+  const [metaInput, setMetaInput] = useState<number>(0);
+  const [custoHoraInput, setCustoHoraInput] = useState<number>(0);
   const [detalharPagamento, setDetalharPagamento] = useState(false);
   
   const [novoFaturamento, setNovoFaturamento] = useState({
@@ -49,13 +50,13 @@ export default function MetasCrescimento() {
     dinheiro: 0,
   });
 
-  // Atualizar inputs quando config carregar
-  useState(() => {
+  // Sincronizar inputs quando config carregar
+  useEffect(() => {
     if (config) {
       setMetaInput(Number(config.meta_faturamento_mensal));
       setCustoHoraInput(Number(config.custo_hora_trabalho));
     }
-  });
+  }, [config]);
 
   const handleSalvarMeta = () => {
     atualizarConfig({ meta_faturamento_mensal: metaInput });
@@ -132,6 +133,89 @@ export default function MetasCrescimento() {
     <div className="space-y-6 animate-fade-in">
       <h1 className="page-header">Metas & Crescimento</h1>
 
+      {/* Cards de Destaque - Faturamento Atual */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Card className="bg-gradient-to-br from-success/20 to-success/5 border-success/30">
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-xl bg-success/20">
+                <DollarSign className="text-success" size={24} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Faturamento Atual</p>
+                <p className="text-3xl font-bold text-success">{formatarMoeda(totalMes)}</p>
+                <p className="text-xs text-muted-foreground">{diasLancados} dias lançados</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-gradient-to-br from-primary/20 to-primary/5 border-primary/30">
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-xl bg-primary/20">
+                <TrendingUp className="text-primary" size={24} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Projeção Mensal</p>
+                <p className="text-3xl font-bold text-primary">{formatarMoeda(projecaoMensal)}</p>
+                <p className="text-xs text-muted-foreground">Baseado na média diária</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-gradient-to-br from-warning/20 to-warning/5 border-warning/30">
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-xl bg-warning/20">
+                <Zap className="text-warning" size={24} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Média Diária</p>
+                <p className="text-3xl font-bold">{formatarMoeda(mediaDiaria)}</p>
+                <p className="text-xs text-muted-foreground">por dia de trabalho</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Mensagens de Projeção - Destaque */}
+      {metaFaturamentoMensal > 0 && (
+        <Alert className={projecaoMensal >= metaFaturamentoMensal ? 'bg-success/10 border-success/30' : 'bg-warning/10 border-warning/30'}>
+          <AlertDescription className="space-y-3">
+            <div className="flex items-center gap-2">
+              <TrendingUp size={20} className={projecaoMensal >= metaFaturamentoMensal ? 'text-success' : 'text-warning'} />
+              <span className="font-semibold text-lg">
+                {projecaoMensal >= metaFaturamentoMensal 
+                  ? '🎉 Parabéns! Você está no caminho para bater a meta!' 
+                  : '📊 Vamos acelerar para bater a meta!'}
+              </span>
+            </div>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              <div className="p-3 bg-background/50 rounded-lg">
+                <p className="text-sm text-muted-foreground">Com o ritmo atual você fechará com</p>
+                <p className={`text-xl font-bold ${projecaoMensal >= metaFaturamentoMensal ? 'text-success' : 'text-warning'}`}>
+                  {formatarMoeda(projecaoMensal)}
+                </p>
+              </div>
+              
+              {faltaParaMeta > 0 && diasRestantes > 0 && (
+                <div className="p-3 bg-background/50 rounded-lg">
+                  <p className="text-sm text-muted-foreground">Para bater a meta, fature</p>
+                  <p className="text-xl font-bold text-primary">
+                    {formatarMoeda(faturamentoDiarioNecessario)}/dia
+                  </p>
+                  <p className="text-xs text-muted-foreground">nos próximos {diasRestantes} dias</p>
+                </div>
+              )}
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* Configurações */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Card>
@@ -155,15 +239,28 @@ export default function MetasCrescimento() {
                 </Button>
               </div>
             </div>
+            {metaFaturamentoMensal > 0 && (
+              <div className="p-3 bg-muted/30 rounded-lg">
+                <p className="text-sm">
+                  <span className="text-muted-foreground">Meta atingida: </span>
+                  <span className={`font-bold ${percentualMeta >= 100 ? 'text-success' : 'text-primary'}`}>
+                    {formatarPorcentagem(percentualMeta)}
+                  </span>
+                </p>
+              </div>
+            )}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <DollarSign size={20} className="text-warning" />
+              <Clock size={20} className="text-warning" />
               Custo da Mão de Obra
             </CardTitle>
+            <CardDescription>
+              Usado para calcular o custo de produção dos produtos
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
@@ -188,89 +285,23 @@ export default function MetasCrescimento() {
         </Card>
       </div>
 
-      {/* Cards de Resumo */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-success/10">
-                <DollarSign className="text-success" size={20} />
-              </div>
-              <div>
-                <p className="text-sm text-muted-foreground">Faturamento do Mês</p>
-                <p className="text-2xl font-bold">{formatarMoeda(totalMes)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
+      {/* Ticket Médio */}
+      {ticketMedioNecessario > 0 && (
+        <Card className="bg-muted/30">
+          <CardContent className="py-4">
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-primary/10">
-                <Target className="text-primary" size={20} />
+                <DollarSign className="text-primary" size={20} />
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">Meta Atingida</p>
-                <p className="text-2xl font-bold">{formatarPorcentagem(percentualMeta)}</p>
+                <p className="text-sm text-muted-foreground">
+                  Para atingir a meta com {vendasMensais} vendas por mês, seu ticket médio precisa ser de
+                </p>
+                <p className="text-xl font-bold text-primary">
+                  {formatarMoeda(ticketMedioNecessario)} por venda
+                </p>
               </div>
             </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-warning/10">
-                <TrendingUp className="text-warning" size={20} />
-              </div>
-              <div>
-                <p className="text-sm text-muted-foreground">Média Diária</p>
-                <p className="text-2xl font-bold">{formatarMoeda(mediaDiaria)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-muted">
-                <Calendar className="text-muted-foreground" size={20} />
-              </div>
-              <div>
-                <p className="text-sm text-muted-foreground">Projeção Mensal</p>
-                <p className="text-2xl font-bold">{formatarMoeda(projecaoMensal)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Mensagens de Projeção */}
-      {metaFaturamentoMensal > 0 && (
-        <Card className="bg-muted/30">
-          <CardContent className="py-4 space-y-2">
-            <p className="text-sm">
-              📊 <strong>Com o ritmo atual</strong>, você fechará o mês com aproximadamente{' '}
-              <span className={projecaoMensal >= metaFaturamentoMensal ? 'text-success font-semibold' : 'text-warning font-semibold'}>
-                {formatarMoeda(projecaoMensal)}
-              </span>
-            </p>
-            {faltaParaMeta > 0 && diasRestantes > 0 && (
-              <p className="text-sm">
-                🎯 <strong>Para atingir a meta</strong>, você precisa faturar{' '}
-                <span className="text-primary font-semibold">{formatarMoeda(faturamentoDiarioNecessario)}/dia</span>{' '}
-                nos próximos {diasRestantes} dias.
-              </p>
-            )}
-            {ticketMedioNecessario > 0 && (
-              <p className="text-sm">
-                💰 <strong>Ticket médio necessário</strong>:{' '}
-                <span className="text-primary font-semibold">{formatarMoeda(ticketMedioNecessario)}</span>{' '}
-                por venda (baseado em {vendasMensais} vendas/mês)
-              </p>
-            )}
           </CardContent>
         </Card>
       )}
