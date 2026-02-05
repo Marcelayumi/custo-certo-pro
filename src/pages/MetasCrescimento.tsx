@@ -1,8 +1,8 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Target, TrendingUp, Calendar, DollarSign, CreditCard, Banknote, ChevronDown, ChevronUp, Save, Plus, Trash2, Zap, Clock } from 'lucide-react';
+import { Target, TrendingUp, Calendar, DollarSign, CreditCard, Banknote, ChevronDown, ChevronUp, Save, Plus, Trash2, Zap, Clock, Pencil, Smartphone, FileText } from 'lucide-react';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { useFaturamento } from '@/hooks/useFaturamento';
-import { useConfiguracoes } from '@/hooks/useCustos';
+import { useConfiguracoes, useCustosFixos } from '@/hooks/useCustos';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,10 +11,11 @@ import { InputMoeda } from '@/components/ui/InputMoeda';
 import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { format } from 'date-fns';
+import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 
 export default function MetasCrescimento() {
   const { 
@@ -22,15 +23,17 @@ export default function MetasCrescimento() {
     isLoading: loadingConfig, 
     atualizar: atualizarConfig, 
     metaFaturamentoMensal, 
-    custoHoraTrabalho,
     volumeMensalEstimado,
   } = useConfiguracoesNegocio();
   const { vendasMensais } = useConfiguracoes();
+  const { totalCustosFixos } = useCustosFixos();
   
   const { 
     faturamentos, 
     isLoading: loadingFaturamento, 
     salvar, 
+    remover,
+    atualizar: atualizarFaturamento,
     totalMes, 
     diasLancados, 
     mediaDiaria, 
@@ -39,8 +42,8 @@ export default function MetasCrescimento() {
   } = useFaturamento();
 
   const [metaInput, setMetaInput] = useState<number>(0);
-  const [custoHoraInput, setCustoHoraInput] = useState<number>(0);
   const [detalharPagamento, setDetalharPagamento] = useState(false);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
   
   const [novoFaturamento, setNovoFaturamento] = useState({
     data: format(new Date(), 'yyyy-MM-dd'),
@@ -48,13 +51,13 @@ export default function MetasCrescimento() {
     credito: 0,
     debito: 0,
     dinheiro: 0,
+    pix: 0,
   });
 
   // Sincronizar inputs quando config carregar
   useEffect(() => {
     if (config) {
       setMetaInput(Number(config.meta_faturamento_mensal));
-      setCustoHoraInput(Number(config.custo_hora_trabalho));
     }
   }, [config]);
 
@@ -62,24 +65,33 @@ export default function MetasCrescimento() {
     atualizarConfig({ meta_faturamento_mensal: metaInput });
   };
 
-  const handleSalvarCustoHora = () => {
-    atualizarConfig({ custo_hora_trabalho: custoHoraInput });
-  };
-
   const handleSalvarFaturamento = () => {
-    // Se detalhar, somar os valores
     let totalFinal = novoFaturamento.total;
     if (detalharPagamento) {
-      totalFinal = novoFaturamento.credito + novoFaturamento.debito + novoFaturamento.dinheiro;
+      totalFinal = novoFaturamento.credito + novoFaturamento.debito + novoFaturamento.dinheiro + novoFaturamento.pix;
     }
     
-    salvar({
-      data: novoFaturamento.data,
-      total: totalFinal,
-      credito: detalharPagamento ? novoFaturamento.credito : undefined,
-      debito: detalharPagamento ? novoFaturamento.debito : undefined,
-      dinheiro: detalharPagamento ? novoFaturamento.dinheiro : undefined,
-    });
+    if (editandoId) {
+      atualizarFaturamento({
+        id: editandoId,
+        data: novoFaturamento.data,
+        total: totalFinal,
+        credito: detalharPagamento ? novoFaturamento.credito : undefined,
+        debito: detalharPagamento ? novoFaturamento.debito : undefined,
+        dinheiro: detalharPagamento ? novoFaturamento.dinheiro : undefined,
+        pix: detalharPagamento ? novoFaturamento.pix : undefined,
+      });
+      setEditandoId(null);
+    } else {
+      salvar({
+        data: novoFaturamento.data,
+        total: totalFinal,
+        credito: detalharPagamento ? novoFaturamento.credito : undefined,
+        debito: detalharPagamento ? novoFaturamento.debito : undefined,
+        dinheiro: detalharPagamento ? novoFaturamento.dinheiro : undefined,
+        pix: detalharPagamento ? novoFaturamento.pix : undefined,
+      });
+    }
     
     // Limpar form
     setNovoFaturamento({
@@ -88,7 +100,40 @@ export default function MetasCrescimento() {
       credito: 0,
       debito: 0,
       dinheiro: 0,
+      pix: 0,
     });
+    setDetalharPagamento(false);
+  };
+
+  const handleEditarFaturamento = (fat: any) => {
+    setEditandoId(fat.id);
+    setNovoFaturamento({
+      data: fat.data,
+      total: Number(fat.total),
+      credito: Number(fat.credito || 0),
+      debito: Number(fat.debito || 0),
+      dinheiro: Number(fat.dinheiro || 0),
+      pix: Number(fat.pix || 0),
+    });
+    const temDetalhes = fat.credito || fat.debito || fat.dinheiro || fat.pix;
+    setDetalharPagamento(!!temDetalhes);
+  };
+
+  const handleRemoverFaturamento = (id: string) => {
+    remover(id);
+  };
+
+  const cancelarEdicao = () => {
+    setEditandoId(null);
+    setNovoFaturamento({
+      data: format(new Date(), 'yyyy-MM-dd'),
+      total: 0,
+      credito: 0,
+      debito: 0,
+      dinheiro: 0,
+      pix: 0,
+    });
+    setDetalharPagamento(false);
   };
 
   // Cálculos de projeção
@@ -114,6 +159,9 @@ export default function MetasCrescimento() {
   }, [faturamentos]);
 
   const metaDiariaIdeal = metaFaturamentoMensal / 30;
+  
+  // Ponto de equilíbrio (custos fixos mensais)
+  const pontoEquilibrioDiario = totalCustosFixos / 30;
 
   const isLoading = loadingConfig || loadingFaturamento;
 
@@ -132,6 +180,46 @@ export default function MetasCrescimento() {
   return (
     <div className="space-y-6 animate-fade-in">
       <h1 className="page-header">Metas & Crescimento</h1>
+
+      {/* Meta de Faturamento - Destaque no Topo */}
+      <Card className="bg-gradient-to-br from-primary/20 to-primary/5 border-primary/30">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Target size={24} className="text-primary" />
+            Meta de Faturamento Mensal
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-col md:flex-row md:items-end gap-4">
+            <div className="flex-1 max-w-sm">
+              <InputMoeda
+                value={metaInput}
+                onChange={setMetaInput}
+                className="bg-background text-xl h-12"
+              />
+            </div>
+            {metaInput !== metaFaturamentoMensal && (
+              <Button onClick={handleSalvarMeta} size="lg">
+                <Save size={18} className="mr-2" />
+                Salvar Meta
+              </Button>
+            )}
+            {metaFaturamentoMensal > 0 && (
+              <div className="flex items-center gap-4">
+                <div className="h-3 flex-1 min-w-[200px] bg-muted rounded-full overflow-hidden">
+                  <div 
+                    className={`h-full transition-all ${percentualMeta >= 100 ? 'bg-success' : 'bg-primary'}`}
+                    style={{ width: `${Math.min(100, percentualMeta)}%` }}
+                  />
+                </div>
+                <span className={`font-bold text-lg ${percentualMeta >= 100 ? 'text-success' : 'text-primary'}`}>
+                  {formatarPorcentagem(percentualMeta)}
+                </span>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Cards de Destaque - Faturamento Atual */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -159,7 +247,7 @@ export default function MetasCrescimento() {
               <div>
                 <p className="text-sm text-muted-foreground">Projeção Mensal</p>
                 <p className="text-3xl font-bold text-primary">{formatarMoeda(projecaoMensal)}</p>
-                <p className="text-xs text-muted-foreground">Baseado na média diária</p>
+                <p className="text-xs text-muted-foreground">Com base na média diária</p>
               </div>
             </div>
           </CardContent>
@@ -174,7 +262,7 @@ export default function MetasCrescimento() {
               <div>
                 <p className="text-sm text-muted-foreground">Média Diária</p>
                 <p className="text-3xl font-bold">{formatarMoeda(mediaDiaria)}</p>
-                <p className="text-xs text-muted-foreground">por dia de trabalho</p>
+                <p className="text-xs text-muted-foreground">Baseado nos dias lançados</p>
               </div>
             </div>
           </CardContent>
@@ -216,75 +304,6 @@ export default function MetasCrescimento() {
         </Alert>
       )}
 
-      {/* Configurações */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <Target size={20} className="text-primary" />
-              Meta de Faturamento
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <Label className="input-label">Meta Mensal (R$)</Label>
-              <div className="flex gap-2">
-                <InputMoeda
-                  value={metaInput}
-                  onChange={setMetaInput}
-                  className="bg-background"
-                />
-                <Button variant="outline" onClick={handleSalvarMeta}>
-                  <Save size={16} />
-                </Button>
-              </div>
-            </div>
-            {metaFaturamentoMensal > 0 && (
-              <div className="p-3 bg-muted/30 rounded-lg">
-                <p className="text-sm">
-                  <span className="text-muted-foreground">Meta atingida: </span>
-                  <span className={`font-bold ${percentualMeta >= 100 ? 'text-success' : 'text-primary'}`}>
-                    {formatarPorcentagem(percentualMeta)}
-                  </span>
-                </p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <Clock size={20} className="text-warning" />
-              Custo da Mão de Obra
-            </CardTitle>
-            <CardDescription>
-              Usado para calcular o custo de produção dos produtos
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <Label className="input-label">Custo da Hora (R$/hora)</Label>
-              <div className="flex gap-2">
-                <InputMoeda
-                  value={custoHoraInput}
-                  onChange={setCustoHoraInput}
-                  className="bg-background"
-                />
-                <Button variant="outline" onClick={handleSalvarCustoHora}>
-                  <Save size={16} />
-                </Button>
-              </div>
-              {custoHoraInput > 0 && (
-                <p className="text-xs text-muted-foreground mt-2">
-                  = {formatarMoeda(custoHoraInput / 60)}/minuto
-                </p>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
       {/* Ticket Médio */}
       {ticketMedioNecessario > 0 && (
         <Card className="bg-muted/30">
@@ -310,8 +329,8 @@ export default function MetasCrescimento() {
       <Card>
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
-            <Plus size={20} />
-            Lançar Faturamento do Dia
+            {editandoId ? <Pencil size={20} /> : <Plus size={20} />}
+            {editandoId ? 'Editar Faturamento' : 'Lançar Faturamento do Dia'}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -346,7 +365,7 @@ export default function MetasCrescimento() {
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="pt-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div>
                   <Label className="input-label flex items-center gap-2">
                     <CreditCard size={14} />
@@ -371,6 +390,17 @@ export default function MetasCrescimento() {
                 </div>
                 <div>
                   <Label className="input-label flex items-center gap-2">
+                    <Smartphone size={14} />
+                    PIX
+                  </Label>
+                  <InputMoeda
+                    value={novoFaturamento.pix}
+                    onChange={(v) => setNovoFaturamento(prev => ({ ...prev, pix: v }))}
+                    className="bg-background"
+                  />
+                </div>
+                <div>
+                  <Label className="input-label flex items-center gap-2">
                     <Banknote size={14} />
                     Dinheiro
                   </Label>
@@ -383,16 +413,23 @@ export default function MetasCrescimento() {
               </div>
               {detalharPagamento && (
                 <p className="text-sm text-muted-foreground mt-2">
-                  Total: {formatarMoeda(novoFaturamento.credito + novoFaturamento.debito + novoFaturamento.dinheiro)}
+                  Total: {formatarMoeda(novoFaturamento.credito + novoFaturamento.debito + novoFaturamento.dinheiro + novoFaturamento.pix)}
                 </p>
               )}
             </CollapsibleContent>
           </Collapsible>
 
-          <Button onClick={handleSalvarFaturamento}>
-            <Save size={16} className="mr-2" />
-            Salvar Faturamento
-          </Button>
+          <div className="flex gap-2">
+            <Button onClick={handleSalvarFaturamento}>
+              <Save size={16} className="mr-2" />
+              {editandoId ? 'Atualizar' : 'Salvar Faturamento'}
+            </Button>
+            {editandoId && (
+              <Button variant="outline" onClick={cancelarEdicao}>
+                Cancelar
+              </Button>
+            )}
+          </div>
         </CardContent>
       </Card>
 
@@ -431,7 +468,15 @@ export default function MetasCrescimento() {
                       y={metaDiariaIdeal} 
                       stroke="hsl(var(--primary))" 
                       strokeDasharray="5 5"
-                      label={{ value: 'Meta diária', position: 'right', fontSize: 10 }}
+                      label={{ value: 'Meta', position: 'right', fontSize: 10 }}
+                    />
+                  )}
+                  {pontoEquilibrioDiario > 0 && (
+                    <ReferenceLine 
+                      y={pontoEquilibrioDiario} 
+                      stroke="hsl(var(--destructive))" 
+                      strokeDasharray="3 3"
+                      label={{ value: 'Equilíbrio', position: 'left', fontSize: 10 }}
                     />
                   )}
                   <Line 
@@ -444,6 +489,18 @@ export default function MetasCrescimento() {
                 </LineChart>
               </ResponsiveContainer>
             </div>
+            <div className="flex gap-4 mt-4 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <div className="w-4 h-0.5 bg-primary" style={{ borderStyle: 'dashed' }} />
+                <span>Meta diária</span>
+              </div>
+              {pontoEquilibrioDiario > 0 && (
+                <div className="flex items-center gap-2">
+                  <div className="w-4 h-0.5 bg-destructive" style={{ borderStyle: 'dashed' }} />
+                  <span>Ponto de equilíbrio (custos fixos)</span>
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
       )}
@@ -452,25 +509,47 @@ export default function MetasCrescimento() {
       {faturamentos.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Histórico do Mês</CardTitle>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <FileText size={20} />
+              Relatório do Mês - {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
               {faturamentos.slice().reverse().map((fat) => (
                 <div key={fat.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
-                  <div>
+                  <div className="flex-1">
                     <p className="font-medium">
                       {format(new Date(fat.data + 'T12:00:00'), 'dd/MM/yyyy', { locale: ptBR })}
                     </p>
-                    {(fat.credito || fat.debito || fat.dinheiro) && (
+                    {(fat.credito || fat.debito || fat.dinheiro || (fat as any).pix) && (
                       <p className="text-xs text-muted-foreground">
-                        Crédito: {formatarMoeda(Number(fat.credito || 0))} | 
-                        Débito: {formatarMoeda(Number(fat.debito || 0))} | 
-                        Dinheiro: {formatarMoeda(Number(fat.dinheiro || 0))}
+                        {fat.credito ? `Crédito: ${formatarMoeda(Number(fat.credito))}` : ''} 
+                        {fat.debito ? ` | Débito: ${formatarMoeda(Number(fat.debito))}` : ''}
+                        {(fat as any).pix ? ` | PIX: ${formatarMoeda(Number((fat as any).pix))}` : ''}
+                        {fat.dinheiro ? ` | Dinheiro: ${formatarMoeda(Number(fat.dinheiro))}` : ''}
                       </p>
                     )}
                   </div>
-                  <span className="font-semibold text-success">{formatarMoeda(Number(fat.total))}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-success">{formatarMoeda(Number(fat.total))}</span>
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      className="h-8 w-8"
+                      onClick={() => handleEditarFaturamento(fat)}
+                    >
+                      <Pencil size={14} />
+                    </Button>
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      className="h-8 w-8 text-destructive hover:text-destructive"
+                      onClick={() => handleRemoverFaturamento(fat.id)}
+                    >
+                      <Trash2 size={14} />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

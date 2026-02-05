@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Plus, Trash2, Save, Settings, Percent, DollarSign } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Plus, Trash2, Save, Settings, Percent, DollarSign, Package } from 'lucide-react';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,7 @@ import { formatarMoeda } from '@/lib/formatters';
 import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { TipoCustoVariavel } from '@/types';
 import {
   Dialog,
@@ -19,10 +20,27 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 
+// Hook para debounce
+function useDebounce<T>(value: T, delay: number): T {
+  const [debouncedValue, setDebouncedValue] = useState<T>(value);
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedValue(value);
+    }, delay);
+
+    return () => {
+      clearTimeout(handler);
+    };
+  }, [value, delay]);
+
+  return debouncedValue;
+}
+
 export default function Custos() {
   const { custosFixos, totalCustosFixos, isLoading: loadingFixos, atualizar: atualizarFixo, adicionar: adicionarFixo, remover: removerFixo } = useCustosFixos();
   const { custosVariaveis, isLoading: loadingVariaveis, atualizar: atualizarVariavel, adicionar: adicionarVariavel, remover: removerVariavel } = useCustosVariaveis();
-  const { vendasMensais, fatorPopular, fatorMedio, fatorPremium, atualizar: atualizarConfig, isLoading: loadingConfig } = useConfiguracoes();
+  const { vendasMensais, atualizar: atualizarConfig, isLoading: loadingConfig } = useConfiguracoes();
 
   const [dialogFixoAberto, setDialogFixoAberto] = useState(false);
   const [dialogVariavelAberto, setDialogVariavelAberto] = useState(false);
@@ -31,12 +49,30 @@ export default function Custos() {
   const [novoVariavelTipo, setNovoVariavelTipo] = useState<TipoCustoVariavel>('percentual');
   
   const [vendasInput, setVendasInput] = useState(vendasMensais);
+  const debouncedVendas = useDebounce(vendasInput, 800);
 
-  const custoFixoPorUnidade = vendasMensais > 0 ? totalCustosFixos / vendasMensais : 0;
+  // Sincronizar quando carregar
+  useEffect(() => {
+    setVendasInput(vendasMensais);
+  }, [vendasMensais]);
 
-  const handleSalvarVendas = () => {
-    atualizarConfig({ chave: 'vendas_mensais', valor: vendasInput.toString() });
-  };
+  // Salvar automaticamente com debounce
+  useEffect(() => {
+    if (debouncedVendas !== vendasMensais && debouncedVendas > 0) {
+      atualizarConfig({ chave: 'vendas_mensais', valor: debouncedVendas.toString() });
+    }
+  }, [debouncedVendas, vendasMensais, atualizarConfig]);
+
+  const custoFixoPorUnidade = vendasInput > 0 ? totalCustosFixos / vendasInput : 0;
+
+  // Total de custos variáveis (taxas ativas)
+  const totalCustosVariaveisPercentuais = custosVariaveis
+    .filter(c => c.ativo && c.tipo === 'percentual')
+    .reduce((acc, c) => acc + Number(c.valor), 0);
+  
+  const totalCustosVariaveisFixos = custosVariaveis
+    .filter(c => c.ativo && c.tipo === 'fixo')
+    .reduce((acc, c) => acc + Number(c.valor), 0);
 
   const handleAdicionarFixo = () => {
     if (!novoFixoNome.trim()) return;
@@ -52,6 +88,16 @@ export default function Custos() {
     setNovoVariavelTipo('percentual');
     setDialogVariavelAberto(false);
   };
+
+  // Debounced update para custos fixos
+  const handleAtualizarFixo = useCallback((id: string, valor: number) => {
+    atualizarFixo({ id, valor });
+  }, [atualizarFixo]);
+
+  // Debounced update para custos variáveis
+  const handleAtualizarVariavel = useCallback((id: string, valor: number) => {
+    atualizarVariavel({ id, valor });
+  }, [atualizarVariavel]);
 
   if (loadingFixos || loadingVariaveis || loadingConfig) {
     return (
@@ -81,37 +127,66 @@ export default function Custos() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <Label className="input-label">Vendas Mensais (média)</Label>
-              <div className="flex gap-2">
-                <Input
-                  type="number"
-                  value={vendasInput}
-                  onChange={(e) => setVendasInput(Number(e.target.value))}
-                  className="bg-background"
-                  min={1}
-                />
-                <Button variant="outline" onClick={handleSalvarVendas}>
-                  <Save size={16} />
-                </Button>
-              </div>
+              <Input
+                type="number"
+                value={vendasInput}
+                onChange={(e) => setVendasInput(Number(e.target.value))}
+                onBlur={() => {
+                  if (vendasInput !== vendasMensais && vendasInput > 0) {
+                    atualizarConfig({ chave: 'vendas_mensais', valor: vendasInput.toString() });
+                  }
+                }}
+                className="bg-background"
+                min={1}
+              />
               <p className="text-xs text-muted-foreground mt-2">
-                Informe aqui a média total de produtos vendidos por mês no seu negócio. 
-                Esse valor é usado apenas para distribuir os custos fixos entre todos os produtos.
+                Informe a média total de produtos vendidos por mês. 
+                Usado para distribuir custos fixos.
               </p>
             </div>
-            <div className="p-3 bg-primary/10 rounded-lg">
+            <div className="p-4 bg-primary/10 rounded-lg">
               <p className="text-xs text-muted-foreground">Custo Fixo por Unidade</p>
-              <p className="text-lg font-bold text-primary">{formatarMoeda(custoFixoPorUnidade)}</p>
+              <p className="text-2xl font-bold text-primary">{formatarMoeda(custoFixoPorUnidade)}</p>
             </div>
-            <div className="p-3 bg-muted rounded-lg">
+            <div className="p-4 bg-muted rounded-lg">
               <p className="text-xs text-muted-foreground">Total Custos Fixos</p>
-              <p className="text-lg font-bold">{formatarMoeda(totalCustosFixos)}</p>
+              <p className="text-2xl font-bold">{formatarMoeda(totalCustosFixos)}</p>
             </div>
           </div>
         </CardContent>
       </Card>
+
+      {/* Cards de totais */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Card className="bg-gradient-to-br from-warning/10 to-warning/5 border-warning/30">
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-xl bg-warning/20">
+                <Percent className="text-warning" size={24} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Total Custos Variáveis (Taxas)</p>
+                <p className="text-2xl font-bold">
+                  {totalCustosVariaveisPercentuais > 0 && `${totalCustosVariaveisPercentuais}%`}
+                  {totalCustosVariaveisPercentuais > 0 && totalCustosVariaveisFixos > 0 && ' + '}
+                  {totalCustosVariaveisFixos > 0 && formatarMoeda(totalCustosVariaveisFixos)}
+                  {totalCustosVariaveisPercentuais === 0 && totalCustosVariaveisFixos === 0 && '-'}
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Alert className="bg-muted/30">
+          <Package className="h-4 w-4" />
+          <AlertDescription>
+            Compras de mercado entram como custo variável indireto e são refletidas no custo das receitas (fichas técnicas).
+          </AlertDescription>
+        </Alert>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Custos Fixos */}
@@ -131,29 +206,13 @@ export default function Custos() {
           </CardHeader>
           <CardContent className="space-y-3">
             {custosFixos.map((custo) => (
-              <div key={custo.id} className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
-                <Switch
-                  checked={custo.ativo}
-                  onCheckedChange={(checked) => atualizarFixo({ id: custo.id, ativo: checked })}
-                />
-                <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
-                  {custo.nome}
-                </span>
-                <InputMoeda
-                  value={Number(custo.valor)}
-                  onChange={(valor) => atualizarFixo({ id: custo.id, valor })}
-                  className="w-32 bg-background"
-                  disabled={!custo.ativo}
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-destructive"
-                  onClick={() => removerFixo(custo.id)}
-                >
-                  <Trash2 size={16} />
-                </Button>
-              </div>
+              <CustoFixoItem
+                key={custo.id}
+                custo={custo}
+                onToggle={(checked) => atualizarFixo({ id: custo.id, ativo: checked })}
+                onUpdate={handleAtualizarFixo}
+                onRemove={() => removerFixo(custo.id)}
+              />
             ))}
           </CardContent>
         </Card>
@@ -164,9 +223,9 @@ export default function Custos() {
             <div>
               <CardTitle className="text-lg flex items-center gap-2">
                 <Percent size={20} className="text-warning" />
-                Custos Variáveis
+                Custos Variáveis (Taxas)
               </CardTitle>
-              <CardDescription>Taxas por venda (iFood, cartão, etc)</CardDescription>
+              <CardDescription>Taxas por venda (iFood, cartão, PIX, etc)</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={() => setDialogVariavelAberto(true)}>
               <Plus size={16} className="mr-2" />
@@ -175,91 +234,17 @@ export default function Custos() {
           </CardHeader>
           <CardContent className="space-y-3">
             {custosVariaveis.map((custo) => (
-              <div key={custo.id} className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
-                <Switch
-                  checked={custo.ativo}
-                  onCheckedChange={(checked) => atualizarVariavel({ id: custo.id, ativo: checked })}
-                />
-                <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
-                  {custo.nome}
-                  <span className="text-xs text-muted-foreground ml-1">
-                    ({custo.tipo === 'percentual' ? '%' : 'R$'})
-                  </span>
-                </span>
-                <Input
-                  type="number"
-                  value={Number(custo.valor)}
-                  onChange={(e) => atualizarVariavel({ id: custo.id, valor: Number(e.target.value) })}
-                  className="w-24 bg-background"
-                  disabled={!custo.ativo}
-                  step="0.1"
-                />
-                <span className="text-sm text-muted-foreground w-6">
-                  {custo.tipo === 'percentual' ? '%' : ''}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-destructive"
-                  onClick={() => removerVariavel(custo.id)}
-                >
-                  <Trash2 size={16} />
-                </Button>
-              </div>
+              <CustoVariavelItem
+                key={custo.id}
+                custo={custo}
+                onToggle={(checked) => atualizarVariavel({ id: custo.id, ativo: checked })}
+                onUpdate={handleAtualizarVariavel}
+                onRemove={() => removerVariavel(custo.id)}
+              />
             ))}
           </CardContent>
         </Card>
       </div>
-
-      {/* Fatores de Mercado */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Fatores de Mercado (Markup)</CardTitle>
-          <CardDescription>
-            Multiplicadores usados para sugerir preços de venda baseados no custo
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <Label className="input-label">Popular (ex: 2.25x)</Label>
-              <Input
-                type="number"
-                value={fatorPopular}
-                onChange={(e) => atualizarConfig({ chave: 'fator_popular', valor: e.target.value })}
-                className="bg-background"
-                step="0.1"
-                min="1"
-              />
-              <p className="text-xs text-muted-foreground mt-1">Custo × {fatorPopular}</p>
-            </div>
-            <div>
-              <Label className="input-label">Médio (ex: 3.0x)</Label>
-              <Input
-                type="number"
-                value={fatorMedio}
-                onChange={(e) => atualizarConfig({ chave: 'fator_medio', valor: e.target.value })}
-                className="bg-background"
-                step="0.1"
-                min="1"
-              />
-              <p className="text-xs text-muted-foreground mt-1">Custo × {fatorMedio}</p>
-            </div>
-            <div>
-              <Label className="input-label">Premium (ex: 4.0x)</Label>
-              <Input
-                type="number"
-                value={fatorPremium}
-                onChange={(e) => atualizarConfig({ chave: 'fator_premium', valor: e.target.value })}
-                className="bg-background"
-                step="0.1"
-                min="1"
-              />
-              <p className="text-xs text-muted-foreground mt-1">Custo × {fatorPremium}</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
 
       {/* Dialog Novo Custo Fixo */}
       <Dialog open={dialogFixoAberto} onOpenChange={setDialogFixoAberto}>
@@ -318,6 +303,108 @@ export default function Custos() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+// Componente separado para custo fixo com debounce local
+function CustoFixoItem({ custo, onToggle, onUpdate, onRemove }: {
+  custo: any;
+  onToggle: (checked: boolean) => void;
+  onUpdate: (id: string, valor: number) => void;
+  onRemove: () => void;
+}) {
+  const [valor, setValor] = useState(Number(custo.valor));
+  const debouncedValor = useDebounce(valor, 600);
+
+  useEffect(() => {
+    setValor(Number(custo.valor));
+  }, [custo.valor]);
+
+  useEffect(() => {
+    if (debouncedValor !== Number(custo.valor)) {
+      onUpdate(custo.id, debouncedValor);
+    }
+  }, [debouncedValor, custo.id, custo.valor, onUpdate]);
+
+  return (
+    <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
+      <Switch
+        checked={custo.ativo}
+        onCheckedChange={onToggle}
+      />
+      <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
+        {custo.nome}
+      </span>
+      <InputMoeda
+        value={valor}
+        onChange={setValor}
+        className="w-32 bg-background"
+        disabled={!custo.ativo}
+      />
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8 text-destructive"
+        onClick={onRemove}
+      >
+        <Trash2 size={16} />
+      </Button>
+    </div>
+  );
+}
+
+// Componente separado para custo variável com debounce local
+function CustoVariavelItem({ custo, onToggle, onUpdate, onRemove }: {
+  custo: any;
+  onToggle: (checked: boolean) => void;
+  onUpdate: (id: string, valor: number) => void;
+  onRemove: () => void;
+}) {
+  const [valor, setValor] = useState(Number(custo.valor));
+  const debouncedValor = useDebounce(valor, 600);
+
+  useEffect(() => {
+    setValor(Number(custo.valor));
+  }, [custo.valor]);
+
+  useEffect(() => {
+    if (debouncedValor !== Number(custo.valor)) {
+      onUpdate(custo.id, debouncedValor);
+    }
+  }, [debouncedValor, custo.id, custo.valor, onUpdate]);
+
+  return (
+    <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
+      <Switch
+        checked={custo.ativo}
+        onCheckedChange={onToggle}
+      />
+      <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
+        {custo.nome}
+        <span className="text-xs text-muted-foreground ml-1">
+          ({custo.tipo === 'percentual' ? '%' : 'R$'})
+        </span>
+      </span>
+      <Input
+        type="number"
+        value={valor}
+        onChange={(e) => setValor(Number(e.target.value))}
+        className="w-24 bg-background"
+        disabled={!custo.ativo}
+        step="0.1"
+      />
+      <span className="text-sm text-muted-foreground w-6">
+        {custo.tipo === 'percentual' ? '%' : ''}
+      </span>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8 text-destructive"
+        onClick={onRemove}
+      >
+        <Trash2 size={16} />
+      </Button>
     </div>
   );
 }

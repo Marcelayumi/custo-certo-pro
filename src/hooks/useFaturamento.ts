@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
-import { format, startOfMonth, endOfMonth, parseISO, differenceInDays, addDays } from 'date-fns';
+import { format, startOfMonth, endOfMonth, differenceInDays } from 'date-fns';
 
 interface FaturamentoDiario {
   id: string;
@@ -10,6 +10,7 @@ interface FaturamentoDiario {
   credito: number | null;
   debito: number | null;
   dinheiro: number | null;
+  pix: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -42,6 +43,7 @@ export function useFaturamento(mesReferencia: Date = new Date()) {
       credito?: number;
       debito?: number;
       dinheiro?: number;
+      pix?: number;
     }) => {
       // Upsert: inserir ou atualizar se já existir
       const { data, error } = await supabase
@@ -52,6 +54,7 @@ export function useFaturamento(mesReferencia: Date = new Date()) {
           credito: dados.credito ?? 0,
           debito: dados.debito ?? 0,
           dinheiro: dados.dinheiro ?? 0,
+          pix: dados.pix ?? 0,
         }, { onConflict: 'data' })
         .select()
         .single();
@@ -66,6 +69,43 @@ export function useFaturamento(mesReferencia: Date = new Date()) {
     onError: (error) => {
       console.error('Erro ao salvar faturamento:', error);
       toast.error('Erro ao salvar faturamento');
+    },
+  });
+
+  const atualizarMutation = useMutation({
+    mutationFn: async (dados: {
+      id: string;
+      data: string;
+      total: number;
+      credito?: number;
+      debito?: number;
+      dinheiro?: number;
+      pix?: number;
+    }) => {
+      const { data, error } = await supabase
+        .from('faturamento_diario')
+        .update({
+          data: dados.data,
+          total: dados.total,
+          credito: dados.credito ?? 0,
+          debito: dados.debito ?? 0,
+          dinheiro: dados.dinheiro ?? 0,
+          pix: dados.pix ?? 0,
+        })
+        .eq('id', dados.id)
+        .select()
+        .single();
+      
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['faturamento-diario'] });
+      toast.success('Faturamento atualizado!');
+    },
+    onError: (error) => {
+      console.error('Erro ao atualizar faturamento:', error);
+      toast.error('Erro ao atualizar faturamento');
     },
   });
 
@@ -103,6 +143,7 @@ export function useFaturamento(mesReferencia: Date = new Date()) {
     faturamentos,
     isLoading,
     salvar: salvarMutation.mutate,
+    atualizar: atualizarMutation.mutate,
     remover: removerMutation.mutate,
     totalMes,
     diasLancados,
