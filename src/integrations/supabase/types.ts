@@ -130,6 +130,7 @@ export type Database = {
           debito: number | null
           dinheiro: number | null
           id: string
+          pix: number | null
           total: number
           updated_at: string
         }
@@ -140,6 +141,7 @@ export type Database = {
           debito?: number | null
           dinheiro?: number | null
           id?: string
+          pix?: number | null
           total?: number
           updated_at?: string
         }
@@ -150,6 +152,7 @@ export type Database = {
           debito?: number | null
           dinheiro?: number | null
           id?: string
+          pix?: number | null
           total?: number
           updated_at?: string
         }
@@ -267,6 +270,7 @@ export type Database = {
       }
       produtos: {
         Row: {
+          categoria: string | null
           created_at: string
           custo_compra: number | null
           id: string
@@ -278,6 +282,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          categoria?: string | null
           created_at?: string
           custo_compra?: number | null
           id?: string
@@ -289,6 +294,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          categoria?: string | null
           created_at?: string
           custo_compra?: number | null
           id?: string

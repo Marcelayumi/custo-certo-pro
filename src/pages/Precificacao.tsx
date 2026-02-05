@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, CircleDollarSign, Clock, Edit3, Info, PackageOpen } from 'lucide-react';
+import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, Clock, Edit3, Info, PackageOpen, Percent, Save } from 'lucide-react';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
@@ -32,19 +32,32 @@ export default function Precificacao() {
   const { totalCustosFixos } = useCustosFixos();
   const { custosVariaveis } = useCustosVariaveis();
   const { vendasMensais } = useConfiguracoes();
-  const { custoMinutoTrabalho } = useConfiguracoesNegocio();
+  const { 
+    custoMinutoTrabalho, 
+    custoHoraTrabalho, 
+    atualizar: atualizarConfigNegocio,
+  } = useConfiguracoesNegocio();
   
   const [produtoSelecionadoId, setProdutoSelecionadoId] = useState<string>('');
   const [precoSimulado, setPrecoSimulado] = useState<number>(0);
-  const [lucroDesejado, setLucroDesejado] = useState<number>(0);
+  const [lucroDesejadoReais, setLucroDesejadoReais] = useState<number>(0);
+  const [lucroDesejadoPercent, setLucroDesejadoPercent] = useState<number>(0);
   const [taxasSimuladas, setTaxasSimuladas] = useState<TaxaSimulada[]>([]);
   const [editandoTaxas, setEditandoTaxas] = useState(false);
   
   // Custos adicionais editáveis diretamente na precificação
   const [custoEmbalagem, setCustoEmbalagem] = useState<number>(0);
   const [custoDescartaveis, setCustoDescartaveis] = useState<number>(0);
+  
+  // Custo hora editável na precificação
+  const [custoHoraInput, setCustoHoraInput] = useState<number>(0);
 
   const custoFixoPorUnidade = vendasMensais > 0 ? totalCustosFixos / vendasMensais : 0;
+
+  // Sincronizar custo hora
+  useEffect(() => {
+    setCustoHoraInput(custoHoraTrabalho);
+  }, [custoHoraTrabalho]);
 
   const produtoSelecionado = useMemo(() => {
     const prod = produtos.find(p => p.id === produtoSelecionadoId);
@@ -72,7 +85,8 @@ export default function Precificacao() {
     
     if (produto) {
       setPrecoSimulado(Number(produto.preco_venda));
-      setLucroDesejado(0);
+      setLucroDesejadoReais(0);
+      setLucroDesejadoPercent(0);
       setCustoEmbalagem(ficha ? Number(ficha.custo_embalagem || 0) : 0);
       setCustoDescartaveis(0);
       
@@ -99,7 +113,7 @@ export default function Precificacao() {
           novasTaxas.push({
             nome: cv.nome,
             tipo: cv.tipo,
-            valorOriginal: 0, // Não está vinculada
+            valorOriginal: 0,
             valorSimulado: 0,
           });
         }
@@ -120,11 +134,12 @@ export default function Precificacao() {
     if (!produtoSelecionado || produtoSelecionado.tipo === 'revenda') return 0;
     
     const tempoProducao = Number(produtoSelecionado.tempo_producao || 0);
-    const custoTotal = tempoProducao * custoMinutoTrabalho;
+    const custoMinuto = custoHoraInput / 60;
+    const custoTotal = tempoProducao * custoMinuto;
     const rendimento = produtoSelecionado.rendimento || 1;
     
     return custoTotal / rendimento;
-  }, [produtoSelecionado, custoMinutoTrabalho]);
+  }, [produtoSelecionado, custoHoraInput]);
 
   // Calcular custo de produção base
   const custoProducaoBase = useMemo(() => {
@@ -158,36 +173,58 @@ export default function Precificacao() {
     return { percentuais: totalPercentual, fixos: totalFixo, lista: taxasSimuladas };
   }, [taxasSimuladas]);
 
-  // Custo total do produto (sem custo fixo rateado)
+  // Custo total do produto (inclui mão de obra automaticamente para produzidos)
   const custoTotalProduto = useMemo(() => {
     return custoProducaoBase + custoMaoDeObra + custoEmbalagem + custoDescartaveis;
   }, [custoProducaoBase, custoMaoDeObra, custoEmbalagem, custoDescartaveis]);
 
-  // Calcular preço sugerido baseado no lucro desejado
-  const precoSugerido = useMemo(() => {
-    if (lucroDesejado <= 0) return 0;
-    
-    // Preço = (Custo + Lucro + Taxas Fixas) / (1 - Taxas Percentuais%)
-    const custoMaisTaxasFixas = custoTotalProduto + lucroDesejado + taxasProduto.fixos;
+  // Sincronizar lucro R$ e %
+  const handleLucroReaisChange = (valor: number) => {
+    setLucroDesejadoReais(valor);
+    // Calcular o percentual correspondente
+    if (custoTotalProduto > 0) {
+      const precoNecessario = calcularPrecoComLucro(valor);
+      const margem = precoNecessario > 0 ? (valor / precoNecessario) * 100 : 0;
+      setLucroDesejadoPercent(Math.round(margem * 10) / 10);
+    }
+  };
+
+  const handleLucroPercentChange = (valor: number) => {
+    setLucroDesejadoPercent(valor);
+    // Calcular o valor em reais correspondente
+    // lucro% = lucro / preco => preco = custo + taxas + lucro
+    // Simplificação: lucro = preco * lucro% => preco = custo / (1 - lucro% - taxas%)
+    const divisor = 1 - (valor / 100) - (taxasProduto.percentuais / 100);
+    if (divisor > 0) {
+      const precoEstimado = (custoTotalProduto + taxasProduto.fixos) / divisor;
+      const lucroEmReais = precoEstimado * (valor / 100);
+      setLucroDesejadoReais(Math.round(lucroEmReais * 100) / 100);
+    }
+  };
+
+  // Calcular preço baseado no lucro desejado
+  const calcularPrecoComLucro = (lucro: number) => {
+    const custoMaisTaxasFixas = custoTotalProduto + lucro + taxasProduto.fixos;
     const divisor = 1 - (taxasProduto.percentuais / 100);
-    
-    if (divisor <= 0) return custoMaisTaxasFixas * 2; // Proteção contra divisão por zero
-    
+    if (divisor <= 0) return custoMaisTaxasFixas * 2;
     return custoMaisTaxasFixas / divisor;
-  }, [custoTotalProduto, lucroDesejado, taxasProduto]);
+  };
+
+  const precoSugerido = useMemo(() => {
+    if (lucroDesejadoReais <= 0) return 0;
+    return calcularPrecoComLucro(lucroDesejadoReais);
+  }, [custoTotalProduto, lucroDesejadoReais, taxasProduto]);
 
   const calculos = useMemo(() => {
     if (!produtoSelecionado || custoProducaoBase === 0) return null;
 
     const precoVendaAtual = Number(produtoSelecionado.preco_venda);
     
-    // Função para calcular lucros (custo fixo é apenas informativo, não entra no cálculo principal)
     const calcularLucros = (preco: number) => {
       const valorTaxasPercentuais = (preco * taxasProduto.percentuais) / 100;
       const valorTaxasFixas = taxasProduto.fixos;
       const totalTaxas = valorTaxasPercentuais + valorTaxasFixas;
       
-      // Lucro = Preço - Custo Total - Taxas
       const lucroLiquido = preco - custoTotalProduto - totalTaxas;
       const margemLiquida = preco > 0 ? (lucroLiquido / preco) * 100 : 0;
       
@@ -212,6 +249,10 @@ export default function Precificacao() {
       precoSugerido: precoSugerido > 0 ? calcularLucros(precoSugerido) : null,
     };
   }, [produtoSelecionado, fichaTecnica, custoProducaoBase, custoMaoDeObra, custoEmbalagem, custoDescartaveis, custoTotalProduto, precoSimulado, taxasProduto, custoFixoPorUnidade, precoSugerido]);
+
+  const handleSalvarCustoHora = () => {
+    atualizarConfigNegocio({ custo_hora_trabalho: custoHoraInput });
+  };
 
   const isLoading = loadingProdutos || loadingFichas;
 
@@ -246,6 +287,42 @@ export default function Precificacao() {
     <div className="space-y-6 animate-fade-in">
       <h1 className="page-header">Precificação</h1>
 
+      {/* Custo da Mão de Obra - Movido para Precificação */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Clock size={18} className="text-warning" />
+            Custo da Mão de Obra
+          </CardTitle>
+          <CardDescription>
+            Usado para calcular o custo de produção dos produtos
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-end gap-4">
+            <div className="flex-1 max-w-xs">
+              <Label className="input-label">Custo da Hora (R$/hora)</Label>
+              <InputMoeda
+                value={custoHoraInput}
+                onChange={setCustoHoraInput}
+                className="bg-background"
+              />
+              {custoHoraInput > 0 && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  = {formatarMoeda(custoHoraInput / 60)}/minuto
+                </p>
+              )}
+            </div>
+            {custoHoraInput !== custoHoraTrabalho && (
+              <Button onClick={handleSalvarCustoHora} size="sm">
+                <Save size={16} className="mr-2" />
+                Salvar
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Seletor de Produto */}
       <Card>
         <CardHeader>
@@ -277,7 +354,7 @@ export default function Precificacao() {
 
       {calculos && (
         <>
-          {/* Resumo de Custos Detalhado */}
+          {/* Composição do Custo */}
           <Card className="bg-muted/30">
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Composição do Custo</CardTitle>
@@ -425,7 +502,7 @@ export default function Precificacao() {
             </Collapsible>
           )}
 
-          {/* Lucro Desejado */}
+          {/* Quanto você quer lucrar? - Com campos sincronizados */}
           <Card className="border-primary/30">
             <CardHeader>
               <CardTitle className="text-lg flex items-center gap-2">
@@ -433,18 +510,32 @@ export default function Precificacao() {
                 Quanto você quer lucrar?
               </CardTitle>
               <CardDescription>
-                Defina o lucro desejado por unidade e veja o preço sugerido
+                Defina o lucro desejado e veja o preço sugerido
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <Label className="input-label">Lucro desejado por unidade (R$)</Label>
+                  <Label className="input-label">Lucro por unidade (R$)</Label>
                   <InputMoeda
-                    value={lucroDesejado}
-                    onChange={setLucroDesejado}
+                    value={lucroDesejadoReais}
+                    onChange={handleLucroReaisChange}
                     className="bg-background"
                   />
+                </div>
+                <div>
+                  <Label className="input-label">Margem desejada (%)</Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      value={lucroDesejadoPercent}
+                      onChange={(e) => handleLucroPercentChange(Number(e.target.value))}
+                      className="bg-background"
+                      step="0.5"
+                      min="0"
+                    />
+                    <span className="text-muted-foreground">%</span>
+                  </div>
                 </div>
                 
                 {precoSugerido > 0 && calculos.precoSugerido && (
@@ -474,6 +565,9 @@ export default function Precificacao() {
                     onChange={setPrecoSimulado}
                     className="bg-background"
                   />
+                  <p className="text-xs text-muted-foreground mt-2">
+                    Veja o impacto do aumento ou redução do preço no seu lucro por venda.
+                  </p>
                 </div>
               </div>
             </CardContent>

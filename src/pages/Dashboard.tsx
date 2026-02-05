@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent, X } from 'lucide-react';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useCustosFixos, useConfiguracoes } from '@/hooks/useCustos';
@@ -9,6 +9,8 @@ import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
 import { useNavigate } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 
 interface ProdutoAnalisado {
   id: string;
@@ -21,12 +23,16 @@ interface ProdutoAnalisado {
   emRisco: boolean;
 }
 
+type DialogType = 'produtos' | 'risco' | null;
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const { produtos, isLoading: loadingProdutos } = useProdutos();
   const { fichas, isLoading: loadingFichas } = useFichasTecnicas();
   const { totalCustosFixos, isLoading: loadingCustos } = useCustosFixos();
   const { vendasMensais } = useConfiguracoes();
+  
+  const [dialogAberto, setDialogAberto] = useState<DialogType>(null);
 
   const custoFixoPorUnidade = vendasMensais > 0 ? totalCustosFixos / vendasMensais : 0;
 
@@ -103,6 +109,11 @@ export default function Dashboard() {
     };
   }, [produtosAnalisados, produtos.length]);
 
+  const produtosEmRisco = useMemo(() => 
+    produtosAnalisados.filter(p => p.emRisco),
+    [produtosAnalisados]
+  );
+
   const isLoading = loadingProdutos || loadingFichas || loadingCustos;
 
   if (isLoading) {
@@ -138,9 +149,12 @@ export default function Dashboard() {
     <div className="space-y-6 animate-fade-in">
       <h1 className="page-header">Dashboard</h1>
 
-      {/* Cards de Resumo */}
+      {/* Cards de Resumo - Clicáveis */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card>
+        <Card 
+          className="cursor-pointer transition-all hover:border-primary/50 hover:shadow-md"
+          onClick={() => setDialogAberto('produtos')}
+        >
           <CardContent className="pt-6">
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-primary/10">
@@ -182,7 +196,10 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        <Card className={resumo.emRisco > 0 ? 'border-destructive/50' : ''}>
+        <Card 
+          className={`cursor-pointer transition-all hover:shadow-md ${resumo.emRisco > 0 ? 'border-destructive/50 hover:border-destructive' : 'hover:border-primary/50'}`}
+          onClick={() => resumo.emRisco > 0 && setDialogAberto('risco')}
+        >
           <CardContent className="pt-6">
             <div className="flex items-center gap-3">
               <div className={`p-2 rounded-lg ${resumo.emRisco > 0 ? 'bg-destructive/20' : 'bg-muted'}`}>
@@ -191,6 +208,9 @@ export default function Dashboard() {
               <div>
                 <p className="text-sm text-muted-foreground">Em Risco</p>
                 <p className="text-2xl font-bold">{resumo.emRisco} produtos</p>
+                <p className="text-xs text-muted-foreground">
+                  Prejuízo ou margem baixa
+                </p>
               </div>
             </div>
           </CardContent>
@@ -246,86 +266,95 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* Lista de Produtos em Risco */}
-      {resumo.emRisco > 0 && (
-        <Card className="border-destructive/30">
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <AlertTriangle className="text-destructive" size={20} />
-              Produtos com Risco de Prejuízo
-            </CardTitle>
-            <CardDescription>
-              Produtos com margem líquida abaixo de 10% ou com prejuízo
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {produtosAnalisados.filter(p => p.emRisco).map(produto => (
-                <div key={produto.id} className="flex items-center justify-between p-3 bg-destructive/5 rounded-lg">
-                  <div>
-                    <p className="font-medium">{produto.nome}</p>
-                    <p className="text-sm text-muted-foreground">
-                      Custo: {formatarMoeda(produto.custoProducao)} | Venda: {formatarMoeda(produto.precoVenda)}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className={`font-bold ${produto.lucroLiquido < 0 ? 'text-destructive' : 'text-warning'}`}>
+      {/* Dialog: Todos os Produtos */}
+      <Dialog open={dialogAberto === 'produtos'} onOpenChange={() => setDialogAberto(null)}>
+        <DialogContent className="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Package size={20} />
+              Visão Geral dos Produtos
+            </DialogTitle>
+          </DialogHeader>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left py-2 font-medium">Produto</th>
+                  <th className="text-right py-2 font-medium">Custo</th>
+                  <th className="text-right py-2 font-medium">Venda</th>
+                  <th className="text-right py-2 font-medium">Lucro</th>
+                  <th className="text-right py-2 font-medium">Margem</th>
+                </tr>
+              </thead>
+              <tbody>
+                {produtosAnalisados.sort((a, b) => b.margemLiquida - a.margemLiquida).map(produto => (
+                  <tr key={produto.id} className="border-b last:border-0">
+                    <td className="py-2">
+                      <div className="flex items-center gap-2">
+                        <span>{produto.nome}</span>
+                        {produto.emRisco && <AlertTriangle className="text-destructive" size={14} />}
+                      </div>
+                    </td>
+                    <td className="text-right py-2 text-destructive">{formatarMoeda(produto.custoProducao)}</td>
+                    <td className="text-right py-2">{formatarMoeda(produto.precoVenda)}</td>
+                    <td className={`text-right py-2 font-medium ${produto.lucroLiquido >= 0 ? 'text-success' : 'text-destructive'}`}>
                       {formatarMoeda(produto.lucroLiquido)}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatarPorcentagem(produto.margemLiquida)} margem
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Lista de todos os produtos analisados */}
-      {produtosAnalisados.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Visão Geral dos Produtos</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b">
-                    <th className="text-left py-2 font-medium">Produto</th>
-                    <th className="text-right py-2 font-medium">Custo</th>
-                    <th className="text-right py-2 font-medium">Venda</th>
-                    <th className="text-right py-2 font-medium">Lucro</th>
-                    <th className="text-right py-2 font-medium">Margem</th>
+                    </td>
+                    <td className={`text-right py-2 ${produto.margemLiquida >= 20 ? 'text-success' : produto.margemLiquida >= 10 ? 'text-warning' : 'text-destructive'}`}>
+                      {formatarPorcentagem(produto.margemLiquida)}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {produtosAnalisados.sort((a, b) => b.margemLiquida - a.margemLiquida).map(produto => (
-                    <tr key={produto.id} className="border-b last:border-0">
-                      <td className="py-2">
-                        <div className="flex items-center gap-2">
-                          <span>{produto.nome}</span>
-                          {produto.emRisco && <AlertTriangle className="text-destructive" size={14} />}
-                        </div>
-                      </td>
-                      <td className="text-right py-2 text-destructive">{formatarMoeda(produto.custoProducao)}</td>
-                      <td className="text-right py-2">{formatarMoeda(produto.precoVenda)}</td>
-                      <td className={`text-right py-2 font-medium ${produto.lucroLiquido >= 0 ? 'text-success' : 'text-destructive'}`}>
-                        {formatarMoeda(produto.lucroLiquido)}
-                      </td>
-                      <td className={`text-right py-2 ${produto.margemLiquida >= 20 ? 'text-success' : produto.margemLiquida >= 10 ? 'text-warning' : 'text-destructive'}`}>
-                        {formatarPorcentagem(produto.margemLiquida)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex justify-end pt-4">
+            <Button variant="outline" onClick={() => navigate('/produtos')}>
+              Gerenciar Produtos
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog: Produtos em Risco */}
+      <Dialog open={dialogAberto === 'risco'} onOpenChange={() => setDialogAberto(null)}>
+        <DialogContent className="sm:max-w-xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle size={20} />
+              Produtos com Risco de Prejuízo
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground mb-4">
+            Estes produtos estão dando prejuízo ou têm margem de lucro muito baixa (abaixo de 10%).
+          </p>
+          <div className="space-y-3">
+            {produtosEmRisco.map(produto => (
+              <div key={produto.id} className="flex items-center justify-between p-3 bg-destructive/5 rounded-lg border border-destructive/20">
+                <div>
+                  <p className="font-medium">{produto.nome}</p>
+                  <p className="text-sm text-muted-foreground">
+                    Custo: {formatarMoeda(produto.custoProducao)} | Venda: {formatarMoeda(produto.precoVenda)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className={`font-bold ${produto.lucroLiquido < 0 ? 'text-destructive' : 'text-warning'}`}>
+                    {formatarMoeda(produto.lucroLiquido)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatarPorcentagem(produto.margemLiquida)} margem
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end pt-4">
+            <Button variant="outline" onClick={() => navigate('/precificacao')}>
+              Ajustar Preços
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 export type UnidadeBase = 'g' | 'ml' | 'unidade';
 export type TipoProduto = 'unitario' | 'receita' | 'revenda';
 export type TipoCustoVariavel = 'percentual' | 'fixo';
+export type CategoriaProduto = 'doce' | 'salgado' | null;
 
 export interface Ingrediente {
   id: string;
@@ -48,6 +49,7 @@ export interface Produto {
   custo_compra: number | null;
   rendimento: number;
   tempo_producao: number;
+  categoria: CategoriaProduto;
   created_at: string;
   updated_at: string;
 }
@@ -75,6 +77,18 @@ export interface ProdutoTaxa {
   produto_id: string;
   custo_variavel_id: string;
   created_at: string;
+}
+
+export interface FaturamentoDiario {
+  id: string;
+  data: string;
+  total: number;
+  credito: number | null;
+  debito: number | null;
+  dinheiro: number | null;
+  pix: number | null;
+  created_at: string;
+  updated_at: string;
 }
 
 // Tipos com joins
