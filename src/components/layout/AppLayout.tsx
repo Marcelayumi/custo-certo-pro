@@ -20,7 +20,7 @@ const menuItems = [
   { to: '/produtos', icon: Package, label: 'Produtos' },
   { to: '/fichas-tecnicas', icon: FileText, label: 'Fichas Técnicas' },
   { to: '/custos', icon: Settings, label: 'Custos Fixos e Variáveis' },
-  { to: '/precificacao', icon: Calculator, label: 'Precificação' },
+  { to: '/precificacao', icon: Calculator, label: 'Precificar Produto' },
   { to: '/metas', icon: Target, label: 'Metas & Crescimento' },
 ];
 
@@ -29,7 +29,6 @@ export function AppLayout() {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header Mobile */}
       <header className="lg:hidden fixed top-0 left-0 right-0 z-50 bg-sidebar border-b border-sidebar-border h-14 flex items-center px-4">
         <button
           onClick={() => setMenuAberto(!menuAberto)}
@@ -43,7 +42,6 @@ export function AppLayout() {
         </div>
       </header>
 
-      {/* Overlay Mobile */}
       {menuAberto && (
         <div 
           className="lg:hidden fixed inset-0 bg-foreground/50 z-40"
@@ -51,7 +49,6 @@ export function AppLayout() {
         />
       )}
 
-      {/* Sidebar */}
       <aside className={cn(
         "fixed top-0 left-0 z-50 h-full w-64 bg-sidebar border-r border-sidebar-border transition-transform duration-300",
         "lg:translate-x-0",
@@ -89,12 +86,11 @@ export function AppLayout() {
 
         <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-sidebar-border">
           <p className="text-xs text-sidebar-foreground/50 text-center">
-            Versão 2.0.0
+            Versão 3.0.0
           </p>
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="lg:ml-64 pt-14 lg:pt-0 min-h-screen">
         <div className="p-4 lg:p-8">
           <Outlet />

@@ -42,24 +42,39 @@ export type Database = {
         Row: {
           created_at: string
           custo_hora_trabalho: number
+          dias_funcionamento_mes: number
+          dias_producao_mes: number
+          horas_producao_dia: number
           id: string
           meta_faturamento_mensal: number
+          salario_producao: number
+          tipo_local: string
           updated_at: string
           volume_mensal_estimado: number
         }
         Insert: {
           created_at?: string
           custo_hora_trabalho?: number
+          dias_funcionamento_mes?: number
+          dias_producao_mes?: number
+          horas_producao_dia?: number
           id?: string
           meta_faturamento_mensal?: number
+          salario_producao?: number
+          tipo_local?: string
           updated_at?: string
           volume_mensal_estimado?: number
         }
         Update: {
           created_at?: string
           custo_hora_trabalho?: number
+          dias_funcionamento_mes?: number
+          dias_producao_mes?: number
+          horas_producao_dia?: number
           id?: string
           meta_faturamento_mensal?: number
+          salario_producao?: number
+          tipo_local?: string
           updated_at?: string
           volume_mensal_estimado?: number
         }
@@ -68,25 +83,31 @@ export type Database = {
       custos_fixos: {
         Row: {
           ativo: boolean
+          compartilhado: boolean
           created_at: string
           id: string
           nome: string
+          percentual_negocio: number
           updated_at: string
           valor: number
         }
         Insert: {
           ativo?: boolean
+          compartilhado?: boolean
           created_at?: string
           id?: string
           nome: string
+          percentual_negocio?: number
           updated_at?: string
           valor?: number
         }
         Update: {
           ativo?: boolean
+          compartilhado?: boolean
           created_at?: string
           id?: string
           nome?: string
+          percentual_negocio?: number
           updated_at?: string
           valor?: number
         }

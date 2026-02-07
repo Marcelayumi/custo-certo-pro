@@ -7,6 +7,11 @@ interface ConfiguracaoNegocio {
   custo_hora_trabalho: number;
   meta_faturamento_mensal: number;
   volume_mensal_estimado: number;
+  tipo_local: string;
+  salario_producao: number;
+  dias_producao_mes: number;
+  horas_producao_dia: number;
+  dias_funcionamento_mes: number;
   created_at: string;
   updated_at: string;
 }
@@ -25,7 +30,6 @@ export function useConfiguracoesNegocio() {
       
       if (error) throw error;
       
-      // Se não existir, criar configuração padrão
       if (!data) {
         const { data: newData, error: insertError } = await supabase
           .from('configuracoes_negocio')
@@ -33,6 +37,11 @@ export function useConfiguracoesNegocio() {
             custo_hora_trabalho: 0,
             meta_faturamento_mensal: 0,
             volume_mensal_estimado: 100,
+            tipo_local: 'casa',
+            salario_producao: 0,
+            dias_producao_mes: 22,
+            horas_producao_dia: 8,
+            dias_funcionamento_mes: 26,
           })
           .select()
           .single();
@@ -68,10 +77,20 @@ export function useConfiguracoesNegocio() {
     },
   });
 
-  const custoHoraTrabalho = Number(config?.custo_hora_trabalho || 0);
+  // Calcular custo hora automaticamente a partir do salário
+  const salarioProducao = Number(config?.salario_producao || 0);
+  const diasProducaoMes = Number(config?.dias_producao_mes || 22);
+  const horasProducaoDia = Number(config?.horas_producao_dia || 8);
+  const diasFuncionamentoMes = Number(config?.dias_funcionamento_mes || 26);
+  
+  const horasMensais = diasProducaoMes * horasProducaoDia;
+  const custoHoraTrabalho = horasMensais > 0 ? salarioProducao / horasMensais : 0;
   const custoMinutoTrabalho = custoHoraTrabalho / 60;
+  
   const metaFaturamentoMensal = Number(config?.meta_faturamento_mensal || 0);
   const volumeMensalEstimado = Number(config?.volume_mensal_estimado || 100);
+  const tipoLocal = config?.tipo_local || 'casa';
+  const trabalhaEmCasa = tipoLocal === 'casa';
 
   return {
     config,
@@ -81,5 +100,11 @@ export function useConfiguracoesNegocio() {
     custoMinutoTrabalho,
     metaFaturamentoMensal,
     volumeMensalEstimado,
+    tipoLocal,
+    trabalhaEmCasa,
+    salarioProducao,
+    diasProducaoMes,
+    horasProducaoDia,
+    diasFuncionamentoMes,
   };
 }
