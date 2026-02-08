@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle, Search, ShoppingBag, ChefHat } from 'lucide-react';
+import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle, Search, ShoppingBag, ChefHat, FileText } from 'lucide-react';
 import { useProdutos, useProdutosTaxas } from '@/hooks/useProdutos';
 import { useCustosVariaveis } from '@/hooks/useCustos';
 import { Button } from '@/components/ui/button';
@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { useNavigate } from 'react-router-dom';
 
 type CategoriaProduto = 'doce' | 'salgado' | null;
 
@@ -41,8 +42,6 @@ interface FormProduto {
   preco_venda: number;
   custo_compra: number | null;
   rendimento: number;
-  tempo_producao_horas: number;
-  tempo_producao_minutos: number;
   taxas_selecionadas: string[];
   categoria: CategoriaProduto;
 }
@@ -53,13 +52,12 @@ const formInicial: FormProduto = {
   preco_venda: 0,
   custo_compra: null,
   rendimento: 1,
-  tempo_producao_horas: 0,
-  tempo_producao_minutos: 0,
   taxas_selecionadas: [],
   categoria: null,
 };
 
 export default function Produtos() {
+  const navigate = useNavigate();
   const { produtos, isLoading, adicionar, atualizar, remover, adicionando, atualizando } = useProdutos();
   const { custosVariaveis } = useCustosVariaveis();
   const { sincronizarTaxas } = useProdutosTaxas();
@@ -75,19 +73,6 @@ export default function Produtos() {
     [custosVariaveis]
   );
 
-  // Converter minutos totais para horas e minutos
-  const tempoParaHorasMinutos = (minutosTotais: number) => {
-    const horas = Math.floor(minutosTotais / 60);
-    const minutos = minutosTotais % 60;
-    return { horas, minutos };
-  };
-
-  // Converter horas e minutos para minutos totais
-  const horasMinutosParaTempo = (horas: number, minutos: number) => {
-    return (horas * 60) + minutos;
-  };
-
-  // Filtrar e separar produtos
   const { produtosRevenda, produtosProduzidos } = useMemo(() => {
     const termo = busca.toLowerCase().trim();
     const filtrados = termo 
@@ -108,17 +93,12 @@ export default function Produtos() {
 
   const abrirDialogEditar = (produto: typeof produtos[0]) => {
     setProdutoEditando(produto);
-    const tempoTotal = Number(produto.tempo_producao || 0);
-    const { horas, minutos } = tempoParaHorasMinutos(tempoTotal);
-    
     setForm({
       nome: produto.nome,
       tipo: produto.tipo as TipoProduto,
       preco_venda: Number(produto.preco_venda),
       custo_compra: produto.custo_compra ? Number(produto.custo_compra) : null,
       rendimento: produto.rendimento || 1,
-      tempo_producao_horas: horas,
-      tempo_producao_minutos: minutos,
       taxas_selecionadas: produto.produtos_taxas?.map(t => t.custo_variavel_id) || [],
       categoria: (produto as any).categoria || null,
     });
@@ -128,8 +108,6 @@ export default function Produtos() {
   const salvar = async () => {
     if (!form.nome.trim() || !form.tipo) return;
 
-    const tempoTotalMinutos = horasMinutosParaTempo(form.tempo_producao_horas, form.tempo_producao_minutos);
-
     if (produtoEditando) {
       atualizar({ 
         id: produtoEditando.id, 
@@ -138,7 +116,6 @@ export default function Produtos() {
         preco_venda: form.preco_venda,
         custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
         rendimento: form.tipo === 'receita' ? form.rendimento : 1,
-        tempo_producao: form.tipo !== 'revenda' ? tempoTotalMinutos : 0,
         categoria: form.tipo !== 'revenda' ? form.categoria : null,
       } as any);
       await sincronizarTaxas(produtoEditando.id, form.taxas_selecionadas);
@@ -149,7 +126,6 @@ export default function Produtos() {
         preco_venda: form.preco_venda,
         custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
         rendimento: form.tipo === 'receita' ? form.rendimento : 1,
-        tempo_producao: form.tipo !== 'revenda' ? tempoTotalMinutos : 0,
         categoria: form.tipo !== 'revenda' ? form.categoria : null,
       } as any);
     }
@@ -171,13 +147,6 @@ export default function Produtos() {
         ? prev.taxas_selecionadas.filter(id => id !== taxaId)
         : [...prev.taxas_selecionadas, taxaId]
     }));
-  };
-
-  const formatarTempo = (minutosTotais: number) => {
-    const { horas, minutos } = tempoParaHorasMinutos(minutosTotais);
-    if (horas === 0) return `${minutos}min`;
-    if (minutos === 0) return `${horas}h`;
-    return `${horas}h ${minutos}min`;
   };
 
   const renderProdutoCard = (produto: typeof produtos[0]) => {
@@ -240,20 +209,6 @@ export default function Produtos() {
               <span>{produto.rendimento} unidades</span>
             </div>
           )}
-          {produto.tipo !== 'revenda' && Number(produto.tempo_producao) > 0 && (
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Tempo de Produção</span>
-              <span>{formatarTempo(Number(produto.tempo_producao))}</span>
-            </div>
-          )}
-          {produto.produtos_taxas && produto.produtos_taxas.length > 0 && (
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Taxas</span>
-              <span className="text-xs">
-                {produto.produtos_taxas.map(t => t.custos_variaveis?.nome).join(', ')}
-              </span>
-            </div>
-          )}
           {(temFicha || produto.tipo === 'revenda') && (
             <div className="flex justify-between pt-2 border-t border-border">
               <span className="text-muted-foreground">Custo Unitário</span>
@@ -262,13 +217,25 @@ export default function Produtos() {
               </span>
             </div>
           )}
-          {precisaFicha && !temFicha && (
-            <div className="pt-2 border-t border-border">
-              <span className="text-xs text-warning flex items-center gap-1">
-                <AlertTriangle size={14} />
-                Falta ficha técnica
-              </span>
+          {/* Atalho ficha técnica */}
+          {precisaFicha && (
+            <div className="pt-2 border-t border-border" onClick={(e) => e.stopPropagation()}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full text-xs"
+                onClick={() => navigate('/fichas-tecnicas')}
+              >
+                <FileText size={14} className="mr-2" />
+                {temFicha ? 'Editar Ficha Técnica' : 'Criar Ficha Técnica'}
+              </Button>
             </div>
+          )}
+          {precisaFicha && !temFicha && (
+            <span className="text-xs text-warning flex items-center gap-1">
+              <AlertTriangle size={14} />
+              Falta ficha técnica
+            </span>
           )}
         </CardContent>
       </Card>
@@ -313,7 +280,6 @@ export default function Produtos() {
         />
       ) : (
         <div className="space-y-6">
-          {/* Campo de busca */}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" size={18} />
             <Input
@@ -331,7 +297,6 @@ export default function Produtos() {
             </div>
           )}
 
-          {/* Seção: Produtos Produzidos */}
           {produtosProduzidos.length > 0 && (
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-lg font-semibold">
@@ -345,7 +310,6 @@ export default function Produtos() {
             </div>
           )}
 
-          {/* Seção: Produtos de Revenda */}
           {produtosRevenda.length > 0 && (
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-lg font-semibold">
@@ -361,7 +325,7 @@ export default function Produtos() {
         </div>
       )}
 
-      {/* Dialog de Cadastro/Edição */}
+      {/* Dialog de Cadastro/Edição - SEM tempo de produção */}
       <Dialog open={dialogAberto} onOpenChange={setDialogAberto}>
         <DialogContent className="sm:max-w-lg bg-card max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -443,44 +407,6 @@ export default function Produtos() {
               </div>
             )}
 
-            {form.tipo !== 'revenda' && (
-              <div>
-                <Label className="input-label">Tempo de Produção</Label>
-                <div className="flex gap-2">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <Input
-                        type="number"
-                        placeholder="0"
-                        value={form.tempo_producao_horas || ''}
-                        onChange={(e) => setForm({ ...form, tempo_producao_horas: Number(e.target.value) || 0 })}
-                        className="bg-background"
-                        min={0}
-                      />
-                      <span className="text-sm text-muted-foreground">horas</span>
-                    </div>
-                  </div>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <Input
-                        type="number"
-                        placeholder="0"
-                        value={form.tempo_producao_minutos || ''}
-                        onChange={(e) => setForm({ ...form, tempo_producao_minutos: Math.min(59, Number(e.target.value) || 0) })}
-                        className="bg-background"
-                        min={0}
-                        max={59}
-                      />
-                      <span className="text-sm text-muted-foreground">min</span>
-                    </div>
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Tempo para preparar este produto (usado no cálculo de mão de obra)
-                </p>
-              </div>
-            )}
-
             {form.tipo === 'revenda' && (
               <div>
                 <Label className="input-label">Custo de Compra (por unidade)</Label>
@@ -534,7 +460,6 @@ export default function Produtos() {
         </DialogContent>
       </Dialog>
 
-      {/* Alert de Confirmação de Exclusão */}
       <AlertDialog open={!!produtoExcluir} onOpenChange={() => setProdutoExcluir(null)}>
         <AlertDialogContent className="bg-card">
           <AlertDialogHeader>

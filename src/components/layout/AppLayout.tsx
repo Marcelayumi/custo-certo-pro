@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 
 const menuItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/ingredientes', icon: Carrot, label: 'Ingredientes' },
+  { to: '/ingredientes', icon: Carrot, label: 'Ingredientes e Embalagens' },
   { to: '/produtos', icon: Package, label: 'Produtos' },
   { to: '/fichas-tecnicas', icon: FileText, label: 'Fichas Técnicas' },
   { to: '/custos', icon: Settings, label: 'Custos Fixos e Variáveis' },

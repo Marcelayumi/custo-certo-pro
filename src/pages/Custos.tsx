@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Settings, Percent, DollarSign, Package, Home, Building2, Info } from 'lucide-react';
+import { Plus, Trash2, Settings, Percent, DollarSign, Home, Building2, Info, Pencil } from 'lucide-react';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { Button } from '@/components/ui/button';
@@ -10,10 +10,8 @@ import { InputMoeda } from '@/components/ui/InputMoeda';
 import { formatarMoeda } from '@/lib/formatters';
 import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import type { TipoCustoVariavel } from '@/types';
 import {
   Dialog,
   DialogContent,
@@ -48,7 +46,6 @@ export default function Custos() {
   const [dialogVariavelAberto, setDialogVariavelAberto] = useState(false);
   const [novoFixoNome, setNovoFixoNome] = useState('');
   const [novoVariavelNome, setNovoVariavelNome] = useState('');
-  const [novoVariavelTipo, setNovoVariavelTipo] = useState<TipoCustoVariavel>('percentual');
   
   const [vendasInput, setVendasInput] = useState(vendasMensais);
   const debouncedVendas = useDebounce(vendasInput, 800);
@@ -63,7 +60,6 @@ export default function Custos() {
     }
   }, [debouncedVendas, vendasMensais, atualizarConfig]);
 
-  // Calcular total de custos fixos considerando percentual para quem trabalha em casa
   const totalCustosFixosEfetivo = custosFixos
     .filter(c => c.ativo)
     .reduce((acc, c) => {
@@ -74,14 +70,6 @@ export default function Custos() {
 
   const custoFixoPorUnidade = vendasInput > 0 ? totalCustosFixosEfetivo / vendasInput : 0;
 
-  const totalCustosVariaveisPercentuais = custosVariaveis
-    .filter(c => c.ativo && c.tipo === 'percentual')
-    .reduce((acc, c) => acc + Number(c.valor), 0);
-  
-  const totalCustosVariaveisFixos = custosVariaveis
-    .filter(c => c.ativo && c.tipo === 'fixo')
-    .reduce((acc, c) => acc + Number(c.valor), 0);
-
   const handleAdicionarFixo = () => {
     if (!novoFixoNome.trim()) return;
     adicionarFixo({ nome: novoFixoNome, valor: 0 });
@@ -91,9 +79,8 @@ export default function Custos() {
 
   const handleAdicionarVariavel = () => {
     if (!novoVariavelNome.trim()) return;
-    adicionarVariavel({ nome: novoVariavelNome, tipo: novoVariavelTipo, valor: 0 });
+    adicionarVariavel({ nome: novoVariavelNome, tipo: 'fixo', valor: 0 });
     setNovoVariavelNome('');
-    setNovoVariavelTipo('percentual');
     setDialogVariavelAberto(false);
   };
 
@@ -156,18 +143,21 @@ export default function Custos() {
         </CardContent>
       </Card>
 
-      {/* Configuração de Vendas */}
-      <Card>
-        <CardHeader>
+      {/* Custo Fixo por Unidade — Destaque Educativo */}
+      <Card className="bg-primary/5 border-primary/20">
+        <CardHeader className="pb-2">
           <CardTitle className="text-lg flex items-center gap-2">
             <Settings size={20} />
-            Configurações
+            Custo Fixo por Unidade
           </CardTitle>
-          <CardDescription>
-            Configure a quantidade média de vendas para calcular o custo fixo por unidade.
-          </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
+          <Alert className="bg-muted/30 border-muted">
+            <Info className="h-4 w-4" />
+            <AlertDescription className="text-xs">
+              Este valor é calculado dividindo os custos fixos mensais pela média de itens vendidos no mês. É uma estimativa para simulação de cenários.
+            </AlertDescription>
+          </Alert>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <Label className="input-label">Vendas Mensais (média)</Label>
@@ -183,7 +173,7 @@ export default function Custos() {
                 className="bg-background"
                 min={1}
               />
-              <p className="text-xs text-muted-foreground mt-2">
+              <p className="text-xs text-muted-foreground mt-1">
                 Média total de produtos vendidos por mês.
               </p>
             </div>
@@ -198,35 +188,6 @@ export default function Custos() {
           </div>
         </CardContent>
       </Card>
-
-      {/* Cards de totais */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card className="bg-gradient-to-br from-warning/10 to-warning/5 border-warning/30">
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-warning/20">
-                <Percent className="text-warning" size={24} />
-              </div>
-              <div>
-                <p className="text-sm text-muted-foreground">Total Custos Variáveis (Taxas)</p>
-                <p className="text-2xl font-bold">
-                  {totalCustosVariaveisPercentuais > 0 && `${totalCustosVariaveisPercentuais}%`}
-                  {totalCustosVariaveisPercentuais > 0 && totalCustosVariaveisFixos > 0 && ' + '}
-                  {totalCustosVariaveisFixos > 0 && formatarMoeda(totalCustosVariaveisFixos)}
-                  {totalCustosVariaveisPercentuais === 0 && totalCustosVariaveisFixos === 0 && '-'}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Alert className="bg-muted/30">
-          <Package className="h-4 w-4" />
-          <AlertDescription>
-            Compras de mercado impactam o custo dos produtos através das fichas técnicas, conforme o uso dos ingredientes.
-          </AlertDescription>
-        </Alert>
-      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Custos Fixos */}
@@ -249,7 +210,7 @@ export default function Custos() {
               <Alert className="bg-muted/30 mb-4">
                 <Info className="h-4 w-4" />
                 <AlertDescription className="text-xs">
-                  Como você trabalha em casa, marque os custos compartilhados e defina o percentual usado pelo negócio. São estimativas para gestão, não valores contábeis oficiais.
+                  Defina apenas a parte do custo usada no negócio. Esses valores são estimativas para gestão, não contabilidade.
                 </AlertDescription>
               </Alert>
             )}
@@ -269,15 +230,17 @@ export default function Custos() {
           </CardContent>
         </Card>
 
-        {/* Custos Variáveis */}
+        {/* Custos Variáveis — Sem taxas */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-lg flex items-center gap-2">
                 <Percent size={20} className="text-warning" />
-                Custos Variáveis (Taxas)
+                Custos Variáveis
               </CardTitle>
-              <CardDescription>Taxas por venda (iFood, cartão, PIX, etc)</CardDescription>
+              <CardDescription>
+                Custos variáveis são gastos que aumentam conforme a produção ou venda, como ingredientes e embalagens.
+              </CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={() => setDialogVariavelAberto(true)}>
               <Plus size={16} className="mr-2" />
@@ -285,6 +248,12 @@ export default function Custos() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-3">
+            <Alert className="bg-muted/30">
+              <Info className="h-4 w-4" />
+              <AlertDescription className="text-xs">
+                Compras de mercado impactam o custo dos produtos através das fichas técnicas, conforme o uso dos ingredientes. Taxas de venda (cartão, iFood) ficam apenas na tela de Precificação.
+              </AlertDescription>
+            </Alert>
             {custosVariaveis.map((custo) => (
               <CustoVariavelItem
                 key={custo.id}
@@ -320,33 +289,21 @@ export default function Custos() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Novo Custo Variável */}
+      {/* Dialog Novo Custo Variável — Apenas compras */}
       <Dialog open={dialogVariavelAberto} onOpenChange={setDialogVariavelAberto}>
         <DialogContent className="sm:max-w-md bg-card">
           <DialogHeader>
-            <DialogTitle>Novo Custo Variável</DialogTitle>
+            <DialogTitle>Nova Compra / Custo Variável</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div>
-              <Label className="input-label">Nome do Custo</Label>
+              <Label className="input-label">Descrição da compra</Label>
               <Input
-                placeholder="Ex: Taxa Rappi, Taxa iFood"
+                placeholder="Ex: Compra de farinha, Embalagens descartáveis"
                 value={novoVariavelNome}
                 onChange={(e) => setNovoVariavelNome(e.target.value)}
                 className="bg-background"
               />
-            </div>
-            <div>
-              <Label className="input-label">Tipo</Label>
-              <Select value={novoVariavelTipo} onValueChange={(v: TipoCustoVariavel) => setNovoVariavelTipo(v)}>
-                <SelectTrigger className="bg-background">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="bg-popover border shadow-lg">
-                  <SelectItem value="percentual">Percentual (%)</SelectItem>
-                  <SelectItem value="fixo">Valor Fixo (R$)</SelectItem>
-                </SelectContent>
-              </Select>
             </div>
           </div>
           <DialogFooter>
@@ -387,25 +344,12 @@ function CustoFixoItem({ custo, trabalhaEmCasa, onToggle, onUpdate, onRemove, on
   return (
     <div className="p-3 bg-muted/30 rounded-lg space-y-2">
       <div className="flex items-center gap-3">
-        <Switch
-          checked={custo.ativo}
-          onCheckedChange={onToggle}
-        />
+        <Switch checked={custo.ativo} onCheckedChange={onToggle} />
         <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
           {custo.nome}
         </span>
-        <InputMoeda
-          value={valor}
-          onChange={setValor}
-          className="w-32 bg-background"
-          disabled={!custo.ativo}
-        />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 text-destructive"
-          onClick={onRemove}
-        >
+        <InputMoeda value={valor} onChange={setValor} className="w-32 bg-background" disabled={!custo.ativo} />
+        <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={onRemove}>
           <Trash2 size={16} />
         </Button>
       </div>
@@ -420,9 +364,7 @@ function CustoFixoItem({ custo, trabalhaEmCasa, onToggle, onUpdate, onRemove, on
                 onUpdateCompartilhado(checked, checked ? defaultPercent : 100);
               }}
             />
-            <span className="text-xs text-muted-foreground">
-              Compartilhado com a casa
-            </span>
+            <span className="text-xs text-muted-foreground">Compartilhado com a casa</span>
           </div>
           {isCompartilhado && (
             <div className="flex items-center gap-2">
@@ -436,9 +378,7 @@ function CustoFixoItem({ custo, trabalhaEmCasa, onToggle, onUpdate, onRemove, on
               />
               <span className="text-xs text-muted-foreground">% para o negócio</span>
               {sugestao && (
-                <span className="text-xs text-muted-foreground">
-                  (ref: {sugestao.min}% a {sugestao.max}%)
-                </span>
+                <span className="text-xs text-muted-foreground">(ref: {sugestao.min}% a {sugestao.max}%)</span>
               )}
             </div>
           )}
@@ -469,33 +409,12 @@ function CustoVariavelItem({ custo, onToggle, onUpdate, onRemove }: {
 
   return (
     <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
-      <Switch
-        checked={custo.ativo}
-        onCheckedChange={onToggle}
-      />
+      <Switch checked={custo.ativo} onCheckedChange={onToggle} />
       <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
         {custo.nome}
-        <span className="text-xs text-muted-foreground ml-1">
-          ({custo.tipo === 'percentual' ? '%' : 'R$'})
-        </span>
       </span>
-      <Input
-        type="number"
-        value={valor}
-        onChange={(e) => setValor(Number(e.target.value))}
-        className="w-24 bg-background"
-        disabled={!custo.ativo}
-        step="0.1"
-      />
-      <span className="text-sm text-muted-foreground w-6">
-        {custo.tipo === 'percentual' ? '%' : ''}
-      </span>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-8 w-8 text-destructive"
-        onClick={onRemove}
-      >
+      <InputMoeda value={valor} onChange={setValor} className="w-32 bg-background" disabled={!custo.ativo} />
+      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={onRemove}>
         <Trash2 size={16} />
       </Button>
     </div>

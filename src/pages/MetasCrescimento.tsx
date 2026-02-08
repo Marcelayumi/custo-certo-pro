@@ -11,6 +11,7 @@ import { InputMoeda } from '@/components/ui/InputMoeda';
 import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
@@ -43,9 +44,9 @@ export default function MetasCrescimento() {
 
   const [metaInput, setMetaInput] = useState<number>(0);
   const [diasFuncInput, setDiasFuncInput] = useState<number>(26);
-  const [detalharPagamento, setDetalharPagamento] = useState(false);
+  const [detalharPagamento, setDetalharPagamento] = useState(true);
   const [editandoId, setEditandoId] = useState<string | null>(null);
-  const [relatorioAberto, setRelatorioAberto] = useState(false);
+  const [lancamentosAbertos, setLancamentosAbertos] = useState(false);
   
   const [novoFaturamento, setNovoFaturamento] = useState({
     data: format(new Date(), 'yyyy-MM-dd'),
@@ -104,7 +105,6 @@ export default function MetasCrescimento() {
       data: format(new Date(), 'yyyy-MM-dd'),
       total: 0, credito: 0, debito: 0, dinheiro: 0, pix: 0,
     });
-    setDetalharPagamento(false);
   };
 
   const handleEditarFaturamento = (fat: any) => {
@@ -127,7 +127,7 @@ export default function MetasCrescimento() {
       data: format(new Date(), 'yyyy-MM-dd'),
       total: 0, credito: 0, debito: 0, dinheiro: 0, pix: 0,
     });
-    setDetalharPagamento(false);
+    setDetalharPagamento(true);
   };
 
   const percentualMeta = metaFaturamentoMensal > 0 
@@ -140,9 +140,6 @@ export default function MetasCrescimento() {
   const metaDiariaIdeal = diasFuncInput > 0 ? metaFaturamentoMensal / diasFuncInput : 0;
   const pontoEquilibrioDiario = diasFuncInput > 0 ? totalCustosFixos / diasFuncInput : 0;
 
-  const ticketMedioNecessario = volumeMensalEstimado > 0 
-    ? metaFaturamentoMensal / volumeMensalEstimado : 0;
-
   const dadosGrafico = useMemo(() => {
     return faturamentos.map(f => ({
       dia: format(new Date(f.data + 'T12:00:00'), 'dd'),
@@ -150,7 +147,7 @@ export default function MetasCrescimento() {
     }));
   }, [faturamentos]);
 
-  // Relatório automático do mês
+  // Relatório automático
   const relatorio = useMemo(() => {
     if (faturamentos.length === 0) return null;
     
@@ -160,6 +157,12 @@ export default function MetasCrescimento() {
     const margem = faturamentoTotal > 0 ? (lucroEstimado / faturamentoTotal) * 100 : 0;
     const ticketMedio = diasLancados > 0 ? faturamentoTotal / diasLancados : 0;
 
+    // Resumo por forma de pagamento
+    const totalCredito = faturamentos.reduce((acc, f) => acc + Number(f.credito || 0), 0);
+    const totalDebito = faturamentos.reduce((acc, f) => acc + Number(f.debito || 0), 0);
+    const totalPix = faturamentos.reduce((acc, f) => acc + Number(f.pix || 0), 0);
+    const totalDinheiro = faturamentos.reduce((acc, f) => acc + Number(f.dinheiro || 0), 0);
+
     return {
       faturamento: faturamentoTotal,
       custosFixos: custoFixoMensal,
@@ -167,6 +170,10 @@ export default function MetasCrescimento() {
       margem,
       ticketMedio,
       diasLancados,
+      totalCredito,
+      totalDebito,
+      totalPix,
+      totalDinheiro,
     };
   }, [faturamentos, totalMes, totalCustosFixos, diasLancados]);
 
@@ -188,7 +195,7 @@ export default function MetasCrescimento() {
     <div className="space-y-6 animate-fade-in">
       <h1 className="page-header">Metas & Crescimento</h1>
 
-      {/* Meta de Faturamento - Destaque no Topo */}
+      {/* Meta de Faturamento */}
       <Card className="bg-gradient-to-br from-primary/20 to-primary/5 border-primary/30">
         <CardHeader className="pb-2">
           <CardTitle className="text-lg flex items-center gap-2">
@@ -200,22 +207,11 @@ export default function MetasCrescimento() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <Label className="input-label">Meta mensal (R$)</Label>
-              <InputMoeda
-                value={metaInput}
-                onChange={setMetaInput}
-                className="bg-background text-xl h-12"
-              />
+              <InputMoeda value={metaInput} onChange={setMetaInput} className="bg-background text-xl h-12" />
             </div>
             <div>
               <Label className="input-label">Dias que o negócio funciona/mês</Label>
-              <Input
-                type="number"
-                value={diasFuncInput}
-                onChange={(e) => setDiasFuncInput(Number(e.target.value) || 1)}
-                className="bg-background h-12"
-                min={1}
-                max={31}
-              />
+              <Input type="number" value={diasFuncInput} onChange={(e) => setDiasFuncInput(Number(e.target.value) || 1)} className="bg-background h-12" min={1} max={31} />
             </div>
             <div className="flex items-end">
               {metaAlterada && (
@@ -354,63 +350,72 @@ export default function MetasCrescimento() {
             )}
           </div>
 
-          <Collapsible open={detalharPagamento} onOpenChange={setDetalharPagamento}>
-            <CollapsibleTrigger asChild>
-              <Button variant="ghost" size="sm" className="text-muted-foreground">
-                {detalharPagamento ? <ChevronUp size={16} className="mr-2" /> : <ChevronDown size={16} className="mr-2" />}
-                Detalhar por forma de pagamento (opcional)
+          {/* Detalhar por forma de pagamento - visível por padrão */}
+          <div className="border rounded-lg p-4 bg-muted/20 space-y-4">
+            <div className="flex items-center justify-between">
+              <Label className="font-medium text-sm flex items-center gap-2">
+                <CreditCard size={16} />
+                Detalhar por forma de pagamento
+              </Label>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDetalharPagamento(!detalharPagamento)}
+              >
+                {detalharPagamento ? 'Usar valor total' : 'Detalhar'}
               </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="pt-4">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div>
-                  <Label className="input-label flex items-center gap-2">
-                    <CreditCard size={14} /> Crédito
-                  </Label>
-                  <InputMoeda
-                    value={novoFaturamento.credito}
-                    onChange={(v) => setNovoFaturamento(prev => ({ ...prev, credito: v }))}
-                    className="bg-background"
-                  />
+            </div>
+            
+            {detalharPagamento && (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div>
+                    <Label className="input-label flex items-center gap-2">
+                      <CreditCard size={14} /> Crédito
+                    </Label>
+                    <InputMoeda
+                      value={novoFaturamento.credito}
+                      onChange={(v) => setNovoFaturamento(prev => ({ ...prev, credito: v }))}
+                      className="bg-background"
+                    />
+                  </div>
+                  <div>
+                    <Label className="input-label flex items-center gap-2">
+                      <CreditCard size={14} /> Débito
+                    </Label>
+                    <InputMoeda
+                      value={novoFaturamento.debito}
+                      onChange={(v) => setNovoFaturamento(prev => ({ ...prev, debito: v }))}
+                      className="bg-background"
+                    />
+                  </div>
+                  <div>
+                    <Label className="input-label flex items-center gap-2">
+                      <Smartphone size={14} /> PIX
+                    </Label>
+                    <InputMoeda
+                      value={novoFaturamento.pix}
+                      onChange={(v) => setNovoFaturamento(prev => ({ ...prev, pix: v }))}
+                      className="bg-background"
+                    />
+                  </div>
+                  <div>
+                    <Label className="input-label flex items-center gap-2">
+                      <Banknote size={14} /> Dinheiro
+                    </Label>
+                    <InputMoeda
+                      value={novoFaturamento.dinheiro}
+                      onChange={(v) => setNovoFaturamento(prev => ({ ...prev, dinheiro: v }))}
+                      className="bg-background"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <Label className="input-label flex items-center gap-2">
-                    <CreditCard size={14} /> Débito
-                  </Label>
-                  <InputMoeda
-                    value={novoFaturamento.debito}
-                    onChange={(v) => setNovoFaturamento(prev => ({ ...prev, debito: v }))}
-                    className="bg-background"
-                  />
-                </div>
-                <div>
-                  <Label className="input-label flex items-center gap-2">
-                    <Smartphone size={14} /> PIX
-                  </Label>
-                  <InputMoeda
-                    value={novoFaturamento.pix}
-                    onChange={(v) => setNovoFaturamento(prev => ({ ...prev, pix: v }))}
-                    className="bg-background"
-                  />
-                </div>
-                <div>
-                  <Label className="input-label flex items-center gap-2">
-                    <Banknote size={14} /> Dinheiro
-                  </Label>
-                  <InputMoeda
-                    value={novoFaturamento.dinheiro}
-                    onChange={(v) => setNovoFaturamento(prev => ({ ...prev, dinheiro: v }))}
-                    className="bg-background"
-                  />
-                </div>
-              </div>
-              {detalharPagamento && (
-                <p className="text-sm text-muted-foreground mt-2">
+                <p className="text-sm text-muted-foreground">
                   Total: {formatarMoeda(novoFaturamento.credito + novoFaturamento.debito + novoFaturamento.dinheiro + novoFaturamento.pix)}
                 </p>
-              )}
-            </CollapsibleContent>
-          </Collapsible>
+              </>
+            )}
+          </div>
 
           <div className="flex gap-2">
             <Button onClick={handleSalvarFaturamento}>
@@ -472,100 +477,153 @@ export default function MetasCrescimento() {
         </Card>
       )}
 
-      {/* Relatório Mensal */}
+      {/* Relatórios */}
       {relatorio && (
-        <Collapsible open={relatorioAberto} onOpenChange={setRelatorioAberto}>
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <BarChart3 size={20} />
-                  Relatório Mensal - {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
-                </CardTitle>
-                <CollapsibleTrigger asChild>
-                  <Button variant="ghost" size="sm">
-                    {relatorioAberto ? 'Fechar' : 'Ver Relatório'}
-                  </Button>
-                </CollapsibleTrigger>
-              </div>
-            </CardHeader>
-            <CollapsibleContent>
-              <CardContent>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
-                  <div className="p-4 bg-success/10 rounded-lg">
-                    <p className="text-xs text-muted-foreground">Faturamento</p>
-                    <p className="text-xl font-bold text-success">{formatarMoeda(relatorio.faturamento)}</p>
-                  </div>
-                  <div className="p-4 bg-destructive/10 rounded-lg">
-                    <p className="text-xs text-muted-foreground">Custos Fixos</p>
-                    <p className="text-xl font-bold text-destructive">{formatarMoeda(relatorio.custosFixos)}</p>
-                  </div>
-                  <div className={`p-4 rounded-lg ${relatorio.lucro >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
-                    <p className="text-xs text-muted-foreground">{relatorio.lucro >= 0 ? 'Lucro Estimado' : 'Prejuízo Estimado'}</p>
-                    <p className={`text-xl font-bold ${relatorio.lucro >= 0 ? 'text-success' : 'text-destructive'}`}>
-                      {formatarMoeda(relatorio.lucro)}
-                    </p>
-                  </div>
-                  <div className="p-4 bg-muted rounded-lg">
-                    <p className="text-xs text-muted-foreground">Margem</p>
-                    <p className="text-xl font-bold">{formatarPorcentagem(relatorio.margem)}</p>
-                  </div>
-                  <div className="p-4 bg-muted rounded-lg">
-                    <p className="text-xs text-muted-foreground">Ticket Médio Diário</p>
-                    <p className="text-xl font-bold">{formatarMoeda(relatorio.ticketMedio)}</p>
-                  </div>
-                  <div className="p-4 bg-muted rounded-lg">
-                    <p className="text-xs text-muted-foreground">Dias Lançados</p>
-                    <p className="text-xl font-bold">{relatorio.diasLancados}</p>
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  💡 Este relatório é gerado automaticamente com base nos lançamentos diários e custos fixos cadastrados.
-                </p>
-              </CardContent>
-            </CollapsibleContent>
-          </Card>
-        </Collapsible>
-      )}
-
-      {/* Histórico */}
-      {faturamentos.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <FileText size={20} />
-              Lançamentos - {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
+              <BarChart3 size={20} />
+              Relatórios
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-2">
-              {faturamentos.slice().reverse().map((fat) => (
-                <div key={fat.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
-                  <div className="flex-1">
-                    <p className="font-medium">
-                      {format(new Date(fat.data + 'T12:00:00'), 'dd/MM/yyyy', { locale: ptBR })}
-                    </p>
-                    {(fat.credito || fat.debito || fat.dinheiro || fat.pix) && (
-                      <p className="text-xs text-muted-foreground">
-                        {fat.credito ? `Crédito: ${formatarMoeda(Number(fat.credito))}` : ''} 
-                        {fat.debito ? ` | Débito: ${formatarMoeda(Number(fat.debito))}` : ''}
-                        {fat.pix ? ` | PIX: ${formatarMoeda(Number(fat.pix))}` : ''}
-                        {fat.dinheiro ? ` | Dinheiro: ${formatarMoeda(Number(fat.dinheiro))}` : ''}
+            <Accordion type="single" collapsible>
+              <AccordionItem value={format(new Date(), 'yyyy-MM')}>
+                <AccordionTrigger className="hover:no-underline">
+                  <div className="flex items-center gap-3">
+                    <span className="font-medium capitalize">
+                      {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
+                    </span>
+                    <span className="text-sm text-muted-foreground">
+                      {formatarMoeda(relatorio.faturamento)}
+                    </span>
+                  </div>
+                </AccordionTrigger>
+                <AccordionContent>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+                    <div className="p-4 bg-success/10 rounded-lg">
+                      <p className="text-xs text-muted-foreground">Faturamento</p>
+                      <p className="text-xl font-bold text-success">{formatarMoeda(relatorio.faturamento)}</p>
+                    </div>
+                    <div className="p-4 bg-destructive/10 rounded-lg">
+                      <p className="text-xs text-muted-foreground">Custos Fixos</p>
+                      <p className="text-xl font-bold text-destructive">{formatarMoeda(relatorio.custosFixos)}</p>
+                    </div>
+                    <div className={`p-4 rounded-lg ${relatorio.lucro >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
+                      <p className="text-xs text-muted-foreground">{relatorio.lucro >= 0 ? 'Lucro Estimado' : 'Prejuízo Estimado'}</p>
+                      <p className={`text-xl font-bold ${relatorio.lucro >= 0 ? 'text-success' : 'text-destructive'}`}>
+                        {formatarMoeda(relatorio.lucro)}
                       </p>
-                    )}
+                    </div>
+                    <div className="p-4 bg-muted rounded-lg">
+                      <p className="text-xs text-muted-foreground">Margem</p>
+                      <p className="text-xl font-bold">{formatarPorcentagem(relatorio.margem)}</p>
+                    </div>
+                    <div className="p-4 bg-muted rounded-lg">
+                      <p className="text-xs text-muted-foreground">Ticket Médio Diário</p>
+                      <p className="text-xl font-bold">{formatarMoeda(relatorio.ticketMedio)}</p>
+                    </div>
+                    <div className="p-4 bg-muted rounded-lg">
+                      <p className="text-xs text-muted-foreground">Dias Lançados</p>
+                      <p className="text-xl font-bold">{relatorio.diasLancados}</p>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-success">{formatarMoeda(Number(fat.total))}</span>
-                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleEditarFaturamento(fat)}>
-                      <Pencil size={14} />
-                    </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => remover(fat.id)}>
-                      <Trash2 size={14} />
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                  {/* Resumo por forma de pagamento */}
+                  {(relatorio.totalCredito > 0 || relatorio.totalDebito > 0 || relatorio.totalPix > 0 || relatorio.totalDinheiro > 0) && (
+                    <div className="border-t pt-4">
+                      <p className="text-sm font-medium mb-3">Resumo por forma de pagamento</p>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        {relatorio.totalCredito > 0 && (
+                          <div className="p-3 bg-muted/50 rounded-lg">
+                            <p className="text-xs text-muted-foreground">Crédito</p>
+                            <p className="font-semibold">{formatarMoeda(relatorio.totalCredito)}</p>
+                          </div>
+                        )}
+                        {relatorio.totalDebito > 0 && (
+                          <div className="p-3 bg-muted/50 rounded-lg">
+                            <p className="text-xs text-muted-foreground">Débito</p>
+                            <p className="font-semibold">{formatarMoeda(relatorio.totalDebito)}</p>
+                          </div>
+                        )}
+                        {relatorio.totalPix > 0 && (
+                          <div className="p-3 bg-muted/50 rounded-lg">
+                            <p className="text-xs text-muted-foreground">PIX</p>
+                            <p className="font-semibold">{formatarMoeda(relatorio.totalPix)}</p>
+                          </div>
+                        )}
+                        {relatorio.totalDinheiro > 0 && (
+                          <div className="p-3 bg-muted/50 rounded-lg">
+                            <p className="text-xs text-muted-foreground">Dinheiro</p>
+                            <p className="font-semibold">{formatarMoeda(relatorio.totalDinheiro)}</p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground mt-4">
+                    💡 Este relatório é gerado automaticamente com base nos lançamentos diários e custos fixos cadastrados.
+                  </p>
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Lançamentos - Fechados por padrão */}
+      {faturamentos.length > 0 && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <FileText size={20} />
+                Lançamentos — {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
+              </CardTitle>
+              <div className="text-sm text-muted-foreground">
+                {diasLancados} dias lançados · Total {formatarMoeda(totalMes)}
+              </div>
             </div>
+          </CardHeader>
+          <CardContent>
+            {!lancamentosAbertos ? (
+              <Button variant="outline" onClick={() => setLancamentosAbertos(true)} className="w-full">
+                <ChevronDown size={16} className="mr-2" />
+                Ver lançamentos do mês
+              </Button>
+            ) : (
+              <div className="space-y-3">
+                <Button variant="ghost" size="sm" onClick={() => setLancamentosAbertos(false)} className="mb-2">
+                  <ChevronUp size={16} className="mr-2" />
+                  Fechar lançamentos
+                </Button>
+                {faturamentos.slice().reverse().map((fat) => (
+                  <div key={fat.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
+                    <div className="flex-1">
+                      <p className="font-medium">
+                        {format(new Date(fat.data + 'T12:00:00'), 'dd/MM/yyyy', { locale: ptBR })}
+                      </p>
+                      {(fat.credito || fat.debito || fat.dinheiro || fat.pix) && (
+                        <p className="text-xs text-muted-foreground">
+                          {fat.credito ? `Crédito: ${formatarMoeda(Number(fat.credito))}` : ''} 
+                          {fat.debito ? ` | Débito: ${formatarMoeda(Number(fat.debito))}` : ''}
+                          {fat.pix ? ` | PIX: ${formatarMoeda(Number(fat.pix))}` : ''}
+                          {fat.dinheiro ? ` | Dinheiro: ${formatarMoeda(Number(fat.dinheiro))}` : ''}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-success">{formatarMoeda(Number(fat.total))}</span>
+                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleEditarFaturamento(fat)}>
+                        <Pencil size={14} />
+                      </Button>
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => remover(fat.id)}>
+                        <Trash2 size={14} />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
