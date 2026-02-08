@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { Target, TrendingUp, Calendar, DollarSign, CreditCard, Banknote, ChevronDown, ChevronUp, Save, Plus, Trash2, Zap, Clock, Pencil, Smartphone, FileText, BarChart3 } from 'lucide-react';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { useFaturamento } from '@/hooks/useFaturamento';
-import { useConfiguracoes, useCustosFixos } from '@/hooks/useCustos';
+import { useConfiguracoes, useCustosFixos, useCustosVariaveis } from '@/hooks/useCustos';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Legend } from 'recharts';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
 export default function MetasCrescimento() {
@@ -28,6 +28,13 @@ export default function MetasCrescimento() {
   } = useConfiguracoesNegocio();
   const { vendasMensais } = useConfiguracoes();
   const { totalCustosFixos } = useCustosFixos();
+  const { custosVariaveis } = useCustosVariaveis();
+  
+  const totalCustosVariaveisMensal = useMemo(() => {
+    return custosVariaveis
+      .filter(c => c.ativo)
+      .reduce((acc, c) => acc + Number(c.valor), 0);
+  }, [custosVariaveis]);
   
   const { 
     faturamentos, 
@@ -140,12 +147,16 @@ export default function MetasCrescimento() {
   const metaDiariaIdeal = diasFuncInput > 0 ? metaFaturamentoMensal / diasFuncInput : 0;
   const pontoEquilibrioDiario = diasFuncInput > 0 ? totalCustosFixos / diasFuncInput : 0;
 
+  const custoTotalDiario = diasFuncInput > 0 
+    ? (totalCustosFixos + totalCustosVariaveisMensal) / diasFuncInput : 0;
+
   const dadosGrafico = useMemo(() => {
     return faturamentos.map(f => ({
       dia: format(new Date(f.data + 'T12:00:00'), 'dd'),
       valor: Number(f.total),
+      custoTotal: custoTotalDiario,
     }));
-  }, [faturamentos]);
+  }, [faturamentos, custoTotalDiario]);
 
   // Relatório automático
   const relatorio = useMemo(() => {
@@ -429,21 +440,29 @@ export default function MetasCrescimento() {
         </CardContent>
       </Card>
 
-      {/* Gráfico */}
       {dadosGrafico.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Vendas Diárias - {format(new Date(), 'MMMM yyyy', { locale: ptBR })}</CardTitle>
+            <CardTitle className="text-lg">Faturamento Diário x Custos (Ponto de Equilíbrio)</CardTitle>
+            <CardDescription>
+              {format(new Date(), 'MMMM yyyy', { locale: ptBR })} — Comparação entre receita e custos diários
+            </CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="h-64">
+          <CardContent className="space-y-4">
+            <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={dadosGrafico}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                   <XAxis dataKey="dia" stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                  <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickFormatter={(value) => `R$${value}`} />
+                  <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickFormatter={(value) => `R$${value}`} width={70} />
                   <Tooltip 
-                    formatter={(value: number) => [formatarMoeda(value), 'Faturamento']}
+                    formatter={(value: number, name: string) => {
+                      const labels: Record<string, string> = {
+                        valor: 'Faturamento',
+                        custoTotal: 'Custo Total Diário',
+                      };
+                      return [formatarMoeda(value), labels[name] || name];
+                    }}
                     labelFormatter={(label) => `Dia ${label}`}
                     contentStyle={{
                       backgroundColor: 'hsl(var(--card))',
@@ -452,26 +471,71 @@ export default function MetasCrescimento() {
                     }}
                   />
                   {metaDiariaIdeal > 0 && (
-                    <ReferenceLine y={metaDiariaIdeal} stroke="hsl(var(--primary))" strokeDasharray="5 5" label={{ value: 'Meta', position: 'right', fontSize: 10 }} />
+                    <ReferenceLine 
+                      y={metaDiariaIdeal} 
+                      stroke="hsl(var(--primary))" 
+                      strokeDasharray="5 5" 
+                      label={{ value: `Meta ${formatarMoeda(metaDiariaIdeal)}`, position: 'insideTopRight', fontSize: 10, fill: 'hsl(var(--primary))' }} 
+                    />
                   )}
                   {pontoEquilibrioDiario > 0 && (
-                    <ReferenceLine y={pontoEquilibrioDiario} stroke="hsl(var(--destructive))" strokeDasharray="3 3" label={{ value: 'Equilíbrio', position: 'left', fontSize: 10 }} />
+                    <ReferenceLine 
+                      y={pontoEquilibrioDiario} 
+                      stroke="hsl(var(--destructive))" 
+                      strokeDasharray="3 3" 
+                      label={{ value: `Custos Fixos ${formatarMoeda(pontoEquilibrioDiario)}`, position: 'insideBottomRight', fontSize: 10, fill: 'hsl(var(--destructive))' }} 
+                    />
                   )}
-                  <Line type="monotone" dataKey="valor" stroke="hsl(var(--success))" strokeWidth={2} dot={{ fill: 'hsl(var(--success))' }} />
+                  <Line 
+                    type="monotone" 
+                    dataKey="valor" 
+                    name="valor"
+                    stroke="hsl(var(--success))" 
+                    strokeWidth={2} 
+                    dot={{ fill: 'hsl(var(--success))', r: 4 }} 
+                  />
+                  <Line 
+                    type="monotone" 
+                    dataKey="custoTotal" 
+                    name="custoTotal"
+                    stroke="hsl(var(--warning))" 
+                    strokeWidth={2} 
+                    strokeDasharray="6 3"
+                    dot={false} 
+                  />
                 </LineChart>
               </ResponsiveContainer>
             </div>
-            <div className="flex gap-4 mt-4 text-xs text-muted-foreground">
+
+            {/* Legenda manual clara */}
+            <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
               <div className="flex items-center gap-2">
-                <div className="w-4 h-0.5 bg-primary" style={{ borderStyle: 'dashed' }} />
-                <span>Meta diária ({formatarMoeda(metaDiariaIdeal)})</span>
+                <div className="w-5 h-0.5 rounded bg-success" />
+                <span>Faturamento Diário ({formatarMoeda(mediaDiaria)} média)</span>
               </div>
-              {pontoEquilibrioDiario > 0 && (
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-0.5 rounded bg-warning" style={{ borderTop: '2px dashed hsl(var(--warning))' }} />
+                <span>Custo Total Diário — fixo + variável ({formatarMoeda(custoTotalDiario)})</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-0.5 rounded bg-destructive" style={{ borderTop: '2px dashed hsl(var(--destructive))' }} />
+                <span>Ponto de Equilíbrio — apenas custos fixos ({formatarMoeda(pontoEquilibrioDiario)})</span>
+              </div>
+              {metaDiariaIdeal > 0 && (
                 <div className="flex items-center gap-2">
-                  <div className="w-4 h-0.5 bg-destructive" style={{ borderStyle: 'dashed' }} />
-                  <span>Ponto de equilíbrio ({formatarMoeda(pontoEquilibrioDiario)})</span>
+                  <div className="w-5 h-0.5 rounded bg-primary" style={{ borderTop: '2px dashed hsl(var(--primary))' }} />
+                  <span>Meta Diária ({formatarMoeda(metaDiariaIdeal)})</span>
                 </div>
               )}
+            </div>
+
+            {/* Texto educativo */}
+            <div className="p-3 bg-muted/30 rounded-lg text-xs text-muted-foreground space-y-1">
+              <p className="font-medium text-foreground text-sm">💡 Como interpretar o gráfico</p>
+              <p>• A <strong className="text-success">linha verde</strong> mostra quanto você faturou em cada dia.</p>
+              <p>• A <strong className="text-warning">linha laranja tracejada</strong> representa o custo total diário (custos fixos diluídos + custos variáveis como ingredientes e embalagens). Quando o faturamento está acima dessa linha, existe lucro real.</p>
+              <p>• A <strong className="text-destructive">linha vermelha tracejada</strong> é o ponto de equilíbrio considerando apenas os custos fixos. Abaixo dela, o negócio não cobre nem as despesas fixas.</p>
+              <p>• Quanto maior a distância entre a linha verde e a laranja, maior o lucro do dia.</p>
             </div>
           </CardContent>
         </Card>
