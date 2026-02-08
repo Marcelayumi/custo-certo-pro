@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, Clock, Edit3, Info, PackageOpen, Percent, Save, Users } from 'lucide-react';
+import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, Clock, Edit3, Info, PackageOpen, Save, Users } from 'lucide-react';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
@@ -48,9 +48,6 @@ export default function Precificacao() {
   const [taxasSimuladas, setTaxasSimuladas] = useState<TaxaSimulada[]>([]);
   const [editandoTaxas, setEditandoTaxas] = useState(false);
   
-  const [custoEmbalagem, setCustoEmbalagem] = useState<number>(0);
-  const [custoDescartaveis, setCustoDescartaveis] = useState<number>(0);
-  
   // Mão de obra inputs
   const [salarioInput, setSalarioInput] = useState<number>(0);
   const [diasInput, setDiasInput] = useState<number>(22);
@@ -58,7 +55,6 @@ export default function Precificacao() {
 
   const custoFixoPorUnidade = vendasMensais > 0 ? totalCustosFixos / vendasMensais : 0;
 
-  // Sync mão de obra inputs
   useEffect(() => {
     setSalarioInput(salarioProducao);
     setDiasInput(diasProducaoMes);
@@ -96,9 +92,8 @@ export default function Precificacao() {
       setPrecoSimulado(Number(produto.preco_venda));
       setLucroDesejadoReais(0);
       setLucroDesejadoPercent(0);
-      setCustoEmbalagem(ficha ? Number(ficha.custo_embalagem || 0) : 0);
-      setCustoDescartaveis(0);
       
+      // Taxas: apenas taxas de venda (percentuais do custos_variaveis vinculados)
       const taxasVinculadas = produto.produtos_taxas || [];
       const novasTaxas: TaxaSimulada[] = [];
       
@@ -114,15 +109,18 @@ export default function Precificacao() {
         }
       });
       
+      // Add unlinked active taxes
       custosVariaveis.forEach(cv => {
-        const jaExiste = novasTaxas.some(t => t.nome === cv.nome);
-        if (!jaExiste && cv.ativo) {
-          novasTaxas.push({
-            nome: cv.nome,
-            tipo: cv.tipo,
-            valorOriginal: 0,
-            valorSimulado: 0,
-          });
+        if (cv.tipo === 'percentual' && cv.ativo) {
+          const jaExiste = novasTaxas.some(t => t.nome === cv.nome);
+          if (!jaExiste) {
+            novasTaxas.push({
+              nome: cv.nome,
+              tipo: cv.tipo,
+              valorOriginal: 0,
+              valorSimulado: 0,
+            });
+          }
         }
       });
       
@@ -135,6 +133,11 @@ export default function Precificacao() {
       t.nome === nome ? { ...t, valorSimulado: novoValor } : t
     ));
   };
+
+  const custoEmbalagem = useMemo(() => {
+    if (!fichaTecnica) return 0;
+    return Number(fichaTecnica.custo_embalagem || 0);
+  }, [fichaTecnica]);
 
   const custoMaoDeObra = useMemo(() => {
     if (!produtoSelecionado || produtoSelecionado.tipo === 'revenda') return 0;
@@ -167,8 +170,8 @@ export default function Precificacao() {
   }, [taxasSimuladas]);
 
   const custoTotalProduto = useMemo(() => {
-    return custoProducaoBase + custoMaoDeObra + custoEmbalagem + custoDescartaveis;
-  }, [custoProducaoBase, custoMaoDeObra, custoEmbalagem, custoDescartaveis]);
+    return custoProducaoBase + custoMaoDeObra + custoEmbalagem;
+  }, [custoProducaoBase, custoMaoDeObra, custoEmbalagem]);
 
   const handleLucroReaisChange = (valor: number) => {
     setLucroDesejadoReais(valor);
@@ -219,7 +222,6 @@ export default function Precificacao() {
       custoProducaoBase,
       custoMaoDeObra,
       custoEmbalagem,
-      custoDescartaveis,
       custoTotalProduto,
       custoFixoPorUnidade,
       taxasProduto,
@@ -227,7 +229,7 @@ export default function Precificacao() {
       simulado: calcularLucros(precoSimulado),
       precoSugerido: precoSugerido > 0 ? calcularLucros(precoSugerido) : null,
     };
-  }, [produtoSelecionado, fichaTecnica, custoProducaoBase, custoMaoDeObra, custoEmbalagem, custoDescartaveis, custoTotalProduto, precoSimulado, taxasProduto, custoFixoPorUnidade, precoSugerido]);
+  }, [produtoSelecionado, fichaTecnica, custoProducaoBase, custoMaoDeObra, custoEmbalagem, custoTotalProduto, precoSimulado, taxasProduto, custoFixoPorUnidade, precoSugerido]);
 
   const handleSalvarMaoDeObra = () => {
     atualizarConfigNegocio({
@@ -270,7 +272,7 @@ export default function Precificacao() {
     <div className="space-y-6 animate-fade-in">
       <h1 className="page-header">Precificar Produto</h1>
 
-      {/* Mão de Obra - Configuração */}
+      {/* Mão de Obra */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
@@ -285,34 +287,15 @@ export default function Precificacao() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <Label className="input-label">Valor mensal (salário/pró-labore)</Label>
-              <InputMoeda
-                value={salarioInput}
-                onChange={setSalarioInput}
-                className="bg-background"
-              />
+              <InputMoeda value={salarioInput} onChange={setSalarioInput} className="bg-background" />
             </div>
             <div>
               <Label className="input-label">Dias de produção/mês</Label>
-              <Input
-                type="number"
-                value={diasInput}
-                onChange={(e) => setDiasInput(Number(e.target.value) || 0)}
-                className="bg-background"
-                min={1}
-                max={31}
-              />
+              <Input type="number" value={diasInput} onChange={(e) => setDiasInput(Number(e.target.value) || 0)} className="bg-background" min={1} max={31} />
             </div>
             <div>
               <Label className="input-label">Horas de produção/dia</Label>
-              <Input
-                type="number"
-                value={horasInput}
-                onChange={(e) => setHorasInput(Number(e.target.value) || 0)}
-                className="bg-background"
-                min={1}
-                max={24}
-                step="0.5"
-              />
+              <Input type="number" value={horasInput} onChange={(e) => setHorasInput(Number(e.target.value) || 0)} className="bg-background" min={1} max={24} step="0.5" />
             </div>
           </div>
           
@@ -345,7 +328,7 @@ export default function Precificacao() {
       {/* Seletor de Produto */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Analisar Produto</CardTitle>
+          <CardTitle className="text-lg">Precificar Produto</CardTitle>
         </CardHeader>
         <CardContent>
           <Label className="input-label">Produto</Label>
@@ -377,7 +360,7 @@ export default function Precificacao() {
               <CardTitle className="text-base">Composição do Custo</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
                 <div className="flex items-center gap-3">
                   <div className="p-2 rounded-lg bg-destructive/10">
                     <DollarSign className="text-destructive" size={20} />
@@ -400,25 +383,17 @@ export default function Precificacao() {
                   </div>
                 )}
                 
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-muted">
-                    <PackageOpen className="text-muted-foreground" size={20} />
+                {calculos.custoEmbalagem > 0 && (
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-lg bg-muted">
+                      <PackageOpen className="text-muted-foreground" size={20} />
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Embalagem</p>
+                      <p className="text-lg font-bold">{formatarMoeda(calculos.custoEmbalagem)}</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Embalagem</p>
-                    <p className="text-lg font-bold">{formatarMoeda(calculos.custoEmbalagem)}</p>
-                  </div>
-                </div>
-                
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-muted">
-                    <Package className="text-muted-foreground" size={20} />
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Descartáveis</p>
-                    <p className="text-lg font-bold">{formatarMoeda(calculos.custoDescartaveis)}</p>
-                  </div>
-                </div>
+                )}
                 
                 <div className="flex items-center gap-3">
                   <div className="p-2 rounded-lg bg-primary/10">
@@ -430,29 +405,10 @@ export default function Precificacao() {
                   </div>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t">
-                <div>
-                  <Label className="input-label text-xs">Custo de Embalagem (R$)</Label>
-                  <InputMoeda
-                    value={custoEmbalagem}
-                    onChange={setCustoEmbalagem}
-                    className="bg-background"
-                  />
-                </div>
-                <div>
-                  <Label className="input-label text-xs">Custo de Descartáveis (R$)</Label>
-                  <InputMoeda
-                    value={custoDescartaveis}
-                    onChange={setCustoDescartaveis}
-                    className="bg-background"
-                  />
-                </div>
-              </div>
             </CardContent>
           </Card>
 
-          {/* Custo Fixo - Apenas Informativo */}
+          {/* Custo Fixo - Informativo */}
           <Alert className="bg-muted/30 border-muted">
             <Info className="h-4 w-4" />
             <AlertDescription className="space-y-2">
@@ -467,7 +423,7 @@ export default function Precificacao() {
             </AlertDescription>
           </Alert>
 
-          {/* Taxas para Simulação */}
+          {/* Taxas para Simulação — Apenas taxas de venda */}
           {taxasSimuladas.length > 0 && (
             <Collapsible open={editandoTaxas} onOpenChange={setEditandoTaxas}>
               <Card>
@@ -475,7 +431,7 @@ export default function Precificacao() {
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-base flex items-center gap-2">
                       <Edit3 size={18} />
-                      Taxas para Simulação
+                      Taxas de Venda para Simulação
                     </CardTitle>
                     <CollapsibleTrigger asChild>
                       <Button variant="ghost" size="sm">
@@ -533,11 +489,7 @@ export default function Precificacao() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <Label className="input-label">Lucro por unidade (R$)</Label>
-                  <InputMoeda
-                    value={lucroDesejadoReais}
-                    onChange={handleLucroReaisChange}
-                    className="bg-background"
-                  />
+                  <InputMoeda value={lucroDesejadoReais} onChange={handleLucroReaisChange} className="bg-background" />
                 </div>
                 <div>
                   <Label className="input-label">Margem desejada (%)</Label>
@@ -576,11 +528,7 @@ export default function Precificacao() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                 <div>
                   <Label className="input-label">Preço para Simulação</Label>
-                  <InputMoeda
-                    value={precoSimulado}
-                    onChange={setPrecoSimulado}
-                    className="bg-background"
-                  />
+                  <InputMoeda value={precoSimulado} onChange={setPrecoSimulado} className="bg-background" />
                   <p className="text-xs text-muted-foreground mt-2">
                     Veja o impacto do aumento ou redução do preço no seu lucro por venda.
                   </p>
@@ -623,14 +571,6 @@ export default function Precificacao() {
                     <AlertTriangle className="h-4 w-4 text-destructive" />
                     <AlertDescription className="text-destructive text-sm">
                       Este produto está dando prejuízo!
-                    </AlertDescription>
-                  </Alert>
-                )}
-                {calculos.atual.lucroLiquido >= 0 && calculos.atual.lucroLiquido < 2 && (
-                  <Alert className="bg-warning/10 border-warning/30">
-                    <Info className="h-4 w-4 text-warning" />
-                    <AlertDescription className="text-warning text-sm">
-                      Este produto tem lucro baixo, mas pode ser estratégico para atrair clientes.
                     </AlertDescription>
                   </Alert>
                 )}

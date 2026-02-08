@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Carrot, Save, X, Search } from 'lucide-react';
+import { Plus, Pencil, Trash2, Carrot, Save, X, Search, ChevronDown, ChevronUp } from 'lucide-react';
 import { useIngredientes } from '@/hooks/useIngredientes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,6 +29,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 const unidades: { valor: UnidadeBase; label: string }[] = [
   { valor: 'g', label: 'Grama (g)' },
@@ -36,11 +38,14 @@ const unidades: { valor: UnidadeBase; label: string }[] = [
   { valor: 'unidade', label: 'Unidade' },
 ];
 
+type CategoriaIngrediente = 'ingrediente' | 'embalagem';
+
 interface FormIngrediente {
   nome: string;
   unidade_base: UnidadeBase;
   custo_embalagem: number;
   quantidade_embalagem: number;
+  categoria: CategoriaIngrediente;
 }
 
 const formInicial: FormIngrediente = {
@@ -48,6 +53,7 @@ const formInicial: FormIngrediente = {
   unidade_base: 'g',
   custo_embalagem: 0,
   quantidade_embalagem: 0,
+  categoria: 'ingrediente',
 };
 
 export default function Ingredientes() {
@@ -57,26 +63,37 @@ export default function Ingredientes() {
   const [ingredienteExcluir, setIngredienteExcluir] = useState<Ingrediente | null>(null);
   const [form, setForm] = useState<FormIngrediente>(formInicial);
   const [busca, setBusca] = useState('');
+  const [expandidoId, setExpandidoId] = useState<string | null>(null);
+  const [abaAtiva, setAbaAtiva] = useState<string>('ingredientes');
 
-  const ingredientesFiltrados = useMemo(() => {
-    if (!busca.trim()) return ingredientes;
+  // Separar ingredientes de embalagens pelo nome (prefixo [EMB])
+  const { listaIngredientes, listaEmbalagens } = useMemo(() => {
     const termo = busca.toLowerCase().trim();
-    return ingredientes.filter(ing => ing.nome.toLowerCase().includes(termo));
+    const filtrados = termo
+      ? ingredientes.filter(ing => ing.nome.toLowerCase().includes(termo))
+      : ingredientes;
+    
+    return {
+      listaIngredientes: filtrados.filter(i => !i.nome.startsWith('[EMB] ')),
+      listaEmbalagens: filtrados.filter(i => i.nome.startsWith('[EMB] ')),
+    };
   }, [ingredientes, busca]);
 
-  const abrirDialogNovo = () => {
+  const abrirDialogNovo = (categoria: CategoriaIngrediente = 'ingrediente') => {
     setIngredienteEditando(null);
-    setForm(formInicial);
+    setForm({ ...formInicial, categoria, unidade_base: categoria === 'embalagem' ? 'unidade' : 'g' });
     setDialogAberto(true);
   };
 
   const abrirDialogEditar = (ingrediente: Ingrediente) => {
     setIngredienteEditando(ingrediente);
+    const isEmbalagem = ingrediente.nome.startsWith('[EMB] ');
     setForm({
-      nome: ingrediente.nome,
+      nome: isEmbalagem ? ingrediente.nome.replace('[EMB] ', '') : ingrediente.nome,
       unidade_base: ingrediente.unidade_base,
       custo_embalagem: Number(ingrediente.custo_embalagem),
       quantidade_embalagem: Number(ingrediente.quantidade_embalagem),
+      categoria: isEmbalagem ? 'embalagem' : 'ingrediente',
     });
     setDialogAberto(true);
   };
@@ -84,10 +101,12 @@ export default function Ingredientes() {
   const salvar = () => {
     if (!form.nome.trim() || form.quantidade_embalagem <= 0) return;
 
+    const nomeCompleto = form.categoria === 'embalagem' ? `[EMB] ${form.nome}` : form.nome;
+
     if (ingredienteEditando) {
-      atualizar({ id: ingredienteEditando.id, ...form });
+      atualizar({ id: ingredienteEditando.id, nome: nomeCompleto, unidade_base: form.unidade_base, custo_embalagem: form.custo_embalagem, quantidade_embalagem: form.quantidade_embalagem });
     } else {
-      adicionar(form);
+      adicionar({ nome: nomeCompleto, unidade_base: form.unidade_base, custo_embalagem: form.custo_embalagem, quantidade_embalagem: form.quantidade_embalagem });
     }
     setDialogAberto(false);
     setForm(formInicial);
@@ -104,6 +123,60 @@ export default function Ingredientes() {
     ? form.custo_embalagem / form.quantidade_embalagem 
     : 0;
 
+  const nomeExibicao = (nome: string) => nome.replace('[EMB] ', '');
+
+  const renderCard = (ingrediente: Ingrediente) => {
+    const isExpandido = expandidoId === ingrediente.id;
+    return (
+      <Card 
+        key={ingrediente.id} 
+        className="animate-fade-in cursor-pointer transition-all hover:shadow-md hover:border-primary/50"
+        onClick={() => setExpandidoId(isExpandido ? null : ingrediente.id)}
+      >
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base flex items-center justify-between">
+            <span className="truncate">{nomeExibicao(ingrediente.nome)}</span>
+            <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => abrirDialogEditar(ingrediente)}>
+                <Pencil size={16} />
+              </Button>
+              <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setIngredienteExcluir(ingrediente)}>
+                <Trash2 size={16} />
+              </Button>
+            </div>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <div className="flex justify-between pt-1">
+            <span className="font-medium">Custo por {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
+            <span className="font-bold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
+          </div>
+          
+          {isExpandido && (
+            <div className="space-y-2 pt-2 border-t border-border animate-fade-in">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Unidade Base</span>
+                <span>{getUnidadeLabel(ingrediente.unidade_base)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Custo da Embalagem</span>
+                <span>{formatarMoeda(Number(ingrediente.custo_embalagem))}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Quantidade</span>
+                <span>{ingrediente.quantidade_embalagem} {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
+              </div>
+            </div>
+          )}
+          
+          <div className="flex justify-center pt-1">
+            {isExpandido ? <ChevronUp size={14} className="text-muted-foreground" /> : <ChevronDown size={14} className="text-muted-foreground" />}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
   if (isLoading) {
     return (
       <div className="space-y-6 animate-fade-in">
@@ -113,7 +186,7 @@ export default function Ingredientes() {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-48" />
+            <Skeleton key={i} className="h-32" />
           ))}
         </div>
       </div>
@@ -123,21 +196,17 @@ export default function Ingredientes() {
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="page-header mb-0">Ingredientes</h1>
-        <Button onClick={abrirDialogNovo}>
-          <Plus size={18} className="mr-2" />
-          Novo Ingrediente
-        </Button>
+        <h1 className="page-header mb-0">Ingredientes e Embalagens</h1>
       </div>
 
       {ingredientes.length === 0 ? (
         <EmptyState
           icon={Carrot}
           titulo="Nenhum ingrediente cadastrado"
-          descricao="Cadastre os ingredientes que você usa nas suas receitas para calcular os custos."
+          descricao="Cadastre os ingredientes e embalagens que você usa nas suas receitas para calcular os custos."
           acao={{
             label: 'Adicionar Ingrediente',
-            onClick: abrirDialogNovo,
+            onClick: () => abrirDialogNovo('ingrediente'),
           }}
         />
       ) : (
@@ -146,67 +215,60 @@ export default function Ingredientes() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" size={18} />
             <Input
-              placeholder="Buscar ingrediente pelo nome..."
+              placeholder="Buscar pelo nome..."
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
               className="pl-10 bg-background"
             />
           </div>
 
-          {ingredientesFiltrados.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              <Search size={32} className="mx-auto mb-2 opacity-50" />
-              <p>Nenhum ingrediente encontrado para "{busca}"</p>
+          <Tabs value={abaAtiva} onValueChange={setAbaAtiva}>
+            <div className="flex items-center justify-between">
+              <TabsList>
+                <TabsTrigger value="ingredientes">
+                  🥕 Ingredientes
+                  <Badge variant="outline" className="ml-2">{listaIngredientes.length}</Badge>
+                </TabsTrigger>
+                <TabsTrigger value="embalagens">
+                  📦 Embalagens
+                  <Badge variant="outline" className="ml-2">{listaEmbalagens.length}</Badge>
+                </TabsTrigger>
+              </TabsList>
+              <Button size="sm" onClick={() => abrirDialogNovo(abaAtiva === 'embalagens' ? 'embalagem' : 'ingrediente')}>
+                <Plus size={16} className="mr-2" />
+                {abaAtiva === 'embalagens' ? 'Nova Embalagem' : 'Novo Ingrediente'}
+              </Button>
             </div>
-          ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {ingredientesFiltrados.map((ingrediente) => (
-              <Card key={ingrediente.id} className="animate-fade-in">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base flex items-center justify-between">
-                    <span className="truncate">{ingrediente.nome}</span>
-                    <div className="flex gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        onClick={() => abrirDialogEditar(ingrediente)}
-                      >
-                        <Pencil size={16} />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive hover:text-destructive"
-                        onClick={() => setIngredienteExcluir(ingrediente)}
-                      >
-                        <Trash2 size={16} />
-                      </Button>
-                    </div>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Unidade Base</span>
-                    <span>{getUnidadeLabel(ingrediente.unidade_base)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Custo da Embalagem</span>
-                    <span>{formatarMoeda(Number(ingrediente.custo_embalagem))}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Quantidade</span>
-                    <span>{ingrediente.quantidade_embalagem} {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
-                  </div>
-                  <div className="flex justify-between pt-2 border-t border-border">
-                    <span className="font-medium">Custo por {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
-                    <span className="font-bold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-          )}
+            
+            <TabsContent value="ingredientes">
+              {listaIngredientes.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <Search size={32} className="mx-auto mb-2 opacity-50" />
+                  <p>{busca ? `Nenhum ingrediente encontrado para "${busca}"` : 'Nenhum ingrediente cadastrado'}</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {listaIngredientes.map(renderCard)}
+                </div>
+              )}
+            </TabsContent>
+            
+            <TabsContent value="embalagens">
+              {listaEmbalagens.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <p>{busca ? `Nenhuma embalagem encontrada para "${busca}"` : 'Nenhuma embalagem cadastrada'}</p>
+                  <Button variant="outline" size="sm" className="mt-2" onClick={() => abrirDialogNovo('embalagem')}>
+                    <Plus size={16} className="mr-2" />
+                    Cadastrar embalagem
+                  </Button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {listaEmbalagens.map(renderCard)}
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
         </div>
       )}
 
@@ -215,19 +277,21 @@ export default function Ingredientes() {
         <DialogContent className="sm:max-w-md bg-card">
           <DialogHeader>
             <DialogTitle>
-              {ingredienteEditando ? 'Editar Ingrediente' : 'Novo Ingrediente'}
+              {ingredienteEditando 
+                ? `Editar ${form.categoria === 'embalagem' ? 'Embalagem' : 'Ingrediente'}` 
+                : `${form.categoria === 'embalagem' ? 'Nova Embalagem' : 'Novo Ingrediente'}`}
             </DialogTitle>
             <DialogDescription>
-              {ingredienteEditando 
-                ? 'Atualize as informações do ingrediente.' 
-                : 'Preencha os dados do novo ingrediente.'}
+              {form.categoria === 'embalagem' 
+                ? 'Cadastre embalagens e descartáveis usados nos produtos.' 
+                : 'Preencha os dados do ingrediente.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div>
-              <Label className="input-label">Nome do Ingrediente</Label>
+              <Label className="input-label">Nome</Label>
               <Input
-                placeholder="Ex: Farinha de trigo"
+                placeholder={form.categoria === 'embalagem' ? 'Ex: Copo 300ml, Sacola kraft' : 'Ex: Farinha de trigo'}
                 value={form.nome}
                 onChange={(e) => setForm({ ...form, nome: e.target.value })}
                 className="bg-background"
@@ -252,7 +316,7 @@ export default function Ingredientes() {
               </Select>
             </div>
             <div>
-              <Label className="input-label">Custo da Embalagem</Label>
+              <Label className="input-label">Custo da Embalagem / Pacote</Label>
               <InputMoeda
                 value={form.custo_embalagem}
                 onChange={(valor) => setForm({ ...form, custo_embalagem: valor })}
@@ -260,10 +324,10 @@ export default function Ingredientes() {
               />
             </div>
             <div>
-              <Label className="input-label">Quantidade da Embalagem ({getUnidadeAbreviada(form.unidade_base)})</Label>
+              <Label className="input-label">Quantidade por embalagem ({getUnidadeAbreviada(form.unidade_base)})</Label>
               <Input
                 type="number"
-                placeholder="Ex: 1000 para 1kg"
+                placeholder={form.categoria === 'embalagem' ? 'Ex: 100 para pacote com 100 un' : 'Ex: 1000 para 1kg'}
                 value={form.quantidade_embalagem || ''}
                 onChange={(e) => setForm({ ...form, quantidade_embalagem: Number(e.target.value) })}
                 className="bg-background"
@@ -297,10 +361,10 @@ export default function Ingredientes() {
       <AlertDialog open={!!ingredienteExcluir} onOpenChange={() => setIngredienteExcluir(null)}>
         <AlertDialogContent className="bg-card">
           <AlertDialogHeader>
-            <AlertDialogTitle>Excluir ingrediente?</AlertDialogTitle>
+            <AlertDialogTitle>Excluir {ingredienteExcluir?.nome.startsWith('[EMB]') ? 'embalagem' : 'ingrediente'}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Tem certeza que deseja excluir "{ingredienteExcluir?.nome}"? 
-              Esta ação não pode ser desfeita. Se este ingrediente está sendo usado em alguma ficha técnica, a exclusão será bloqueada.
+              Tem certeza que deseja excluir "{ingredienteExcluir ? nomeExibicao(ingredienteExcluir.nome) : ''}"? 
+              Esta ação não pode ser desfeita. Se está sendo usado em alguma ficha técnica, a exclusão será bloqueada.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
