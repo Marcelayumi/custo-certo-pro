@@ -195,19 +195,6 @@ export default function Produtos() {
               </Button>
             </div>
           )}
-          {precisaFicha && temFicha && (
-            <div className="pt-3 mt-3 border-t border-border" onClick={(e) => e.stopPropagation()}>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full text-xs"
-                onClick={() => navigate('/fichas-tecnicas')}
-              >
-                <FileText size={14} className="mr-2" />
-                Editar Ficha Técnica
-              </Button>
-            </div>
-          )}
         </CardContent>
       </Card>
     );
