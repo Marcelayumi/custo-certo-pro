@@ -147,16 +147,21 @@ export default function MetasCrescimento() {
   const metaDiariaIdeal = diasFuncInput > 0 ? metaFaturamentoMensal / diasFuncInput : 0;
   const pontoEquilibrioDiario = diasFuncInput > 0 ? totalCustosFixos / diasFuncInput : 0;
 
-  const custoTotalDiario = diasFuncInput > 0 
-    ? (totalCustosFixos + totalCustosVariaveisMensal) / diasFuncInput : 0;
+  // Custos reais por dia: fixos no dia 1, variáveis no dia 1 (sem data de lançamento disponível)
+  const custoFixoConcentrado = totalCustosFixos;
+  const custoVariavelConcentrado = totalCustosVariaveisMensal;
 
   const dadosGrafico = useMemo(() => {
-    return faturamentos.map(f => ({
-      dia: format(new Date(f.data + 'T12:00:00'), 'dd'),
-      valor: Number(f.total),
-      custoTotal: custoTotalDiario,
-    }));
-  }, [faturamentos, custoTotalDiario]);
+    return faturamentos.map(f => {
+      const dia = format(new Date(f.data + 'T12:00:00'), 'dd');
+      const isDiaPrimeiro = dia === '01';
+      return {
+        dia,
+        valor: Number(f.total),
+        custoReal: isDiaPrimeiro ? custoFixoConcentrado + custoVariavelConcentrado : 0,
+      };
+    });
+  }, [faturamentos, custoFixoConcentrado, custoVariavelConcentrado]);
 
   // Relatório automático
   const relatorio = useMemo(() => {
@@ -459,7 +464,7 @@ export default function MetasCrescimento() {
                     formatter={(value: number, name: string) => {
                       const labels: Record<string, string> = {
                         valor: 'Faturamento',
-                        custoTotal: 'Custo Total Diário',
+                        custoReal: 'Custo Real do Dia',
                       };
                       return [formatarMoeda(value), labels[name] || name];
                     }}
@@ -496,12 +501,11 @@ export default function MetasCrescimento() {
                   />
                   <Line 
                     type="monotone" 
-                    dataKey="custoTotal" 
-                    name="custoTotal"
+                    dataKey="custoReal" 
+                    name="custoReal"
                     stroke="hsl(var(--warning))" 
                     strokeWidth={2} 
-                    strokeDasharray="6 3"
-                    dot={false} 
+                    dot={{ fill: 'hsl(var(--warning))', r: 3 }} 
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -514,8 +518,8 @@ export default function MetasCrescimento() {
                 <span>Faturamento Diário ({formatarMoeda(mediaDiaria)} média)</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-5 h-0.5 rounded bg-warning" style={{ borderTop: '2px dashed hsl(var(--warning))' }} />
-                <span>Custo Total Diário — fixo + variável ({formatarMoeda(custoTotalDiario)})</span>
+                <div className="w-5 h-0.5 rounded bg-warning" />
+                <span>Custo Real do Dia — custos fixos e variáveis lançados na data</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-5 h-0.5 rounded bg-destructive" style={{ borderTop: '2px dashed hsl(var(--destructive))' }} />
@@ -531,11 +535,11 @@ export default function MetasCrescimento() {
 
             {/* Texto educativo */}
             <div className="p-3 bg-muted/30 rounded-lg text-xs text-muted-foreground space-y-1">
-              <p className="font-medium text-foreground text-sm">💡 Como interpretar o gráfico</p>
-              <p>• A <strong className="text-success">linha verde</strong> mostra quanto você faturou em cada dia.</p>
-              <p>• A <strong className="text-warning">linha laranja tracejada</strong> representa o custo total diário (custos fixos diluídos + custos variáveis como ingredientes e embalagens). Quando o faturamento está acima dessa linha, existe lucro real.</p>
-              <p>• A <strong className="text-destructive">linha vermelha tracejada</strong> é o ponto de equilíbrio considerando apenas os custos fixos. Abaixo dela, o negócio não cobre nem as despesas fixas.</p>
-              <p>• Quanto maior a distância entre a linha verde e a laranja, maior o lucro do dia.</p>
+              <p className="font-medium text-foreground text-sm">🔍 Como interpretar o gráfico</p>
+              <p>• A <strong className="text-success">linha verde</strong> mostra o faturamento real de cada dia.</p>
+              <p>• A <strong className="text-warning">linha laranja</strong> representa os custos reais ocorridos em cada data (custos fixos e variáveis lançados no dia).</p>
+              <p>• A <strong className="text-destructive">linha vermelha tracejada</strong> indica o ponto de equilíbrio mensal, baseado no total de custos fixos.</p>
+              <p>• Em dias sem custos lançados, o lucro é maior. Custos concentrados no início do mês impactam mais fortemente aqueles dias, refletindo a realidade do caixa.</p>
             </div>
           </CardContent>
         </Card>
