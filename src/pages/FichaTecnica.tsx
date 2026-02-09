@@ -1,15 +1,13 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Plus, Trash2, FileText, Save, Package, Search, Cookie, Sandwich } from 'lucide-react';
+import { Plus, Trash2, FileText, Save, Package, Search, Cookie, Sandwich, Info } from 'lucide-react';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useIngredientes } from '@/hooks/useIngredientes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { InputMoeda } from '@/components/ui/InputMoeda';
 import { formatarMoeda, formatarCustoUnitario, getUnidadeAbreviada, gerarId, getTipoProdutoLabel } from '@/lib/formatters';
 import { useNavigate } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -22,6 +20,11 @@ interface ItemForm {
   quantidade: number;
 }
 
+interface EmbalagemSelecionada {
+  tempId: string;
+  ingrediente_id: string;
+}
+
 export default function FichaTecnica() {
   const { fichas, obterFichaPorProduto, salvar, salvando } = useFichasTecnicas();
   const { produtos, isLoading: loadingProdutos } = useProdutos();
@@ -30,10 +33,21 @@ export default function FichaTecnica() {
   
   const [produtoSelecionadoId, setProdutoSelecionadoId] = useState<string>('');
   const [itens, setItens] = useState<ItemForm[]>([]);
-  const [custoEmbalagem, setCustoEmbalagem] = useState<number>(0);
+  const [embalagensSelecionadas, setEmbalagensSelecionadas] = useState<EmbalagemSelecionada[]>([]);
   const [alterado, setAlterado] = useState(false);
   const [dialogAberto, setDialogAberto] = useState(false);
   const [busca, setBusca] = useState('');
+
+  // Separar ingredientes e embalagens
+  const ingredientesPuros = useMemo(() => 
+    ingredientes.filter(i => !i.nome.startsWith('[EMB] ')),
+    [ingredientes]
+  );
+
+  const embalagensDisponiveis = useMemo(() => 
+    ingredientes.filter(i => i.nome.startsWith('[EMB] ')),
+    [ingredientes]
+  );
 
   // Filtrar apenas produtos que precisam de ficha técnica
   const produtosComFicha = useMemo(() => 
@@ -76,41 +90,65 @@ export default function FichaTecnica() {
     if (produtoSelecionadoId) {
       const fichaExistente = obterFichaPorProduto(produtoSelecionadoId);
       if (fichaExistente && fichaExistente.itens_ficha_tecnica) {
-        setItens(fichaExistente.itens_ficha_tecnica.map(item => ({
-          tempId: gerarId(),
-          ingrediente_id: item.ingrediente_id,
-          quantidade: Number(item.quantidade),
-        })));
-        setCustoEmbalagem(Number(fichaExistente.custo_embalagem));
+        // Separar itens de ingredientes e embalagens
+        const itensIngredientes: ItemForm[] = [];
+        const itensEmbalagens: EmbalagemSelecionada[] = [];
+        
+        fichaExistente.itens_ficha_tecnica.forEach(item => {
+          const ing = ingredientes.find(i => i.id === item.ingrediente_id);
+          if (ing?.nome.startsWith('[EMB] ')) {
+            itensEmbalagens.push({
+              tempId: gerarId(),
+              ingrediente_id: item.ingrediente_id,
+            });
+          } else {
+            itensIngredientes.push({
+              tempId: gerarId(),
+              ingrediente_id: item.ingrediente_id,
+              quantidade: Number(item.quantidade),
+            });
+          }
+        });
+        
+        setItens(itensIngredientes);
+        setEmbalagensSelecionadas(itensEmbalagens);
       } else {
         setItens([]);
-        setCustoEmbalagem(0);
+        setEmbalagensSelecionadas([]);
       }
       setAlterado(false);
       setDialogAberto(true);
     }
-  }, [produtoSelecionadoId, obterFichaPorProduto]);
+  }, [produtoSelecionadoId, obterFichaPorProduto, ingredientes]);
 
   // Calcular custos dos itens
   const itensComCusto = useMemo(() => {
     return itens.map(item => {
-      const ingrediente = ingredientes.find(i => i.id === item.ingrediente_id);
+      const ingrediente = ingredientesPuros.find(i => i.id === item.ingrediente_id) || ingredientes.find(i => i.id === item.ingrediente_id);
       const custoTotal = ingrediente ? Number(ingrediente.custo_unitario) * item.quantidade : 0;
       return { ...item, custoTotal, ingrediente };
     });
-  }, [itens, ingredientes]);
+  }, [itens, ingredientes, ingredientesPuros]);
 
   const custoTotalIngredientes = useMemo(() => 
     itensComCusto.reduce((acc, item) => acc + item.custoTotal, 0),
     [itensComCusto]
   );
 
+  // Calcular custo total das embalagens selecionadas
+  const custoEmbalagem = useMemo(() => {
+    return embalagensSelecionadas.reduce((acc, emb) => {
+      const ing = ingredientes.find(i => i.id === emb.ingrediente_id);
+      return acc + (ing ? Number(ing.custo_unitario) : 0);
+    }, 0);
+  }, [embalagensSelecionadas, ingredientes]);
+
   const custoTotalReceita = custoTotalIngredientes + custoEmbalagem;
   const rendimento = produtoSelecionado?.rendimento || 1;
   const custoUnitario = custoTotalReceita / rendimento;
 
   const adicionarItem = () => {
-    if (ingredientes.length === 0) {
+    if (ingredientesPuros.length === 0) {
       return;
     }
     setItens(prevItens => [...prevItens, {
@@ -133,8 +171,23 @@ export default function FichaTecnica() {
     setAlterado(true);
   };
 
-  const atualizarCustoEmbalagem = (valor: number) => {
-    setCustoEmbalagem(valor);
+  const adicionarEmbalagem = () => {
+    setEmbalagensSelecionadas(prev => [...prev, {
+      tempId: gerarId(),
+      ingrediente_id: '',
+    }]);
+    setAlterado(true);
+  };
+
+  const removerEmbalagem = (tempId: string) => {
+    setEmbalagensSelecionadas(prev => prev.filter(e => e.tempId !== tempId));
+    setAlterado(true);
+  };
+
+  const atualizarEmbalagem = (tempId: string, ingrediente_id: string) => {
+    setEmbalagensSelecionadas(prev => prev.map(e => 
+      e.tempId === tempId ? { ...e, ingrediente_id } : e
+    ));
     setAlterado(true);
   };
 
@@ -142,13 +195,23 @@ export default function FichaTecnica() {
     if (!produtoSelecionadoId) return;
     
     const itensValidos = itens.filter(item => item.ingrediente_id && item.quantidade > 0);
+    const embalagensValidas = embalagensSelecionadas.filter(e => e.ingrediente_id);
     
-    salvar({
-      produto_id: produtoSelecionadoId,
-      itens: itensValidos.map(item => ({
+    // Combinar ingredientes + embalagens (embalagens com quantidade 1)
+    const todosItens = [
+      ...itensValidos.map(item => ({
         ingrediente_id: item.ingrediente_id,
         quantidade: item.quantidade,
       })),
+      ...embalagensValidas.map(e => ({
+        ingrediente_id: e.ingrediente_id,
+        quantidade: 1,
+      })),
+    ];
+    
+    salvar({
+      produto_id: produtoSelecionadoId,
+      itens: todosItens,
       custo_embalagem: custoEmbalagem,
     });
     
@@ -165,7 +228,7 @@ export default function FichaTecnica() {
     setDialogAberto(false);
     setProdutoSelecionadoId('');
     setItens([]);
-    setCustoEmbalagem(0);
+    setEmbalagensSelecionadas([]);
     setAlterado(false);
   };
 
@@ -345,13 +408,13 @@ export default function FichaTecnica() {
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <CardTitle className="text-base">Ingredientes</CardTitle>
-                <Button variant="outline" size="sm" onClick={adicionarItem} disabled={ingredientes.length === 0}>
+                <Button variant="outline" size="sm" onClick={adicionarItem} disabled={ingredientesPuros.length === 0}>
                   <Plus size={16} className="mr-2" />
                   Adicionar
                 </Button>
               </CardHeader>
               <CardContent>
-                {ingredientes.length === 0 ? (
+                {ingredientesPuros.length === 0 ? (
                   <EmptyState
                     icon={FileText}
                     titulo="Nenhum ingrediente cadastrado"
@@ -384,7 +447,7 @@ export default function FichaTecnica() {
                               <SelectValue placeholder="Selecione" />
                             </SelectTrigger>
                             <SelectContent className="bg-popover border shadow-lg z-50 max-h-60 overflow-y-auto">
-                              {ingredientes.map((ing) => (
+                              {ingredientesPuros.map((ing) => (
                                 <SelectItem key={ing.id} value={ing.id}>
                                   {ing.nome} ({formatarCustoUnitario(Number(ing.custo_unitario))}/{getUnidadeAbreviada(ing.unidade_base)})
                                 </SelectItem>
@@ -421,6 +484,83 @@ export default function FichaTecnica() {
               </CardContent>
             </Card>
 
+            {/* Embalagens */}
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-base">📦 Embalagens</CardTitle>
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={adicionarEmbalagem} 
+                  disabled={embalagensDisponiveis.length === 0}
+                >
+                  <Plus size={16} className="mr-2" />
+                  Adicionar
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex items-start gap-2 p-3 bg-muted/30 rounded-lg text-xs text-muted-foreground">
+                  <Info size={14} className="mt-0.5 shrink-0" />
+                  <span>As embalagens precisam estar previamente cadastradas na área de <strong>Ingredientes e Embalagens → aba Embalagens</strong> para aparecerem aqui.</span>
+                </div>
+
+                {embalagensDisponiveis.length === 0 ? (
+                  <div className="text-center py-4 space-y-2">
+                    <p className="text-sm text-muted-foreground">
+                      Nenhuma embalagem cadastrada. Cadastre uma embalagem primeiro para utilizá-la na ficha técnica.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => navigate('/ingredientes')}>
+                      <Package size={14} className="mr-2" />
+                      Cadastrar Embalagem
+                    </Button>
+                  </div>
+                ) : embalagensSelecionadas.length === 0 ? (
+                  <div className="text-center py-4 text-sm text-muted-foreground">
+                    Nenhuma embalagem adicionada. Clique em "Adicionar" para selecionar.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {embalagensSelecionadas.map((emb) => {
+                      const ing = ingredientes.find(i => i.id === emb.ingrediente_id);
+                      const custoUnit = ing ? Number(ing.custo_unitario) : 0;
+                      return (
+                        <div key={emb.tempId} className="flex items-center gap-2 p-2 bg-muted/30 rounded-lg">
+                          <div className="flex-1">
+                            <Select
+                              value={emb.ingrediente_id}
+                              onValueChange={(valor) => atualizarEmbalagem(emb.tempId, valor)}
+                            >
+                              <SelectTrigger className="bg-background">
+                                <SelectValue placeholder="Selecione a embalagem" />
+                              </SelectTrigger>
+                              <SelectContent className="bg-popover border shadow-lg z-50 max-h-60 overflow-y-auto">
+                                {embalagensDisponiveis.map((e) => (
+                                  <SelectItem key={e.id} value={e.id}>
+                                    {e.nome.replace('[EMB] ', '')} — {formatarMoeda(Number(e.custo_unitario))}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <span className="w-20 text-right font-semibold text-destructive text-sm">
+                            {formatarMoeda(custoUnit)}
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive"
+                            onClick={() => removerEmbalagem(emb.tempId)}
+                          >
+                            <Trash2 size={16} />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
             {/* Resumo */}
             <Card>
               <CardHeader className="pb-2">
@@ -432,13 +572,9 @@ export default function FichaTecnica() {
                   <span className="font-semibold">{formatarMoeda(custoTotalIngredientes)}</span>
                 </div>
                 
-                <div className="flex items-center justify-between gap-2">
-                  <Label className="text-muted-foreground">Embalagem</Label>
-                  <InputMoeda
-                    value={custoEmbalagem}
-                    onChange={atualizarCustoEmbalagem}
-                    className="bg-background w-32"
-                  />
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground">Embalagens ({embalagensSelecionadas.filter(e => e.ingrediente_id).length})</span>
+                  <span className="font-semibold">{formatarMoeda(custoEmbalagem)}</span>
                 </div>
                 
                 <div className="flex justify-between items-center pt-2 border-t">
