@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, Clock, Edit3, Info, PackageOpen, Save, Users } from 'lucide-react';
+import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, Clock, Edit3, Info, PackageOpen, Save, Users, ToggleLeft } from 'lucide-react';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Switch } from '@/components/ui/switch';
 
 interface TaxaSimulada {
   nome: string;
@@ -47,6 +48,7 @@ export default function Precificacao() {
   const [lucroDesejadoPercent, setLucroDesejadoPercent] = useState<number>(0);
   const [taxasSimuladas, setTaxasSimuladas] = useState<TaxaSimulada[]>([]);
   const [editandoTaxas, setEditandoTaxas] = useState(false);
+  const [incluirCustoFixo, setIncluirCustoFixo] = useState(false);
   
   // Mão de obra inputs
   const [salarioInput, setSalarioInput] = useState<number>(0);
@@ -213,7 +215,8 @@ export default function Precificacao() {
       const valorTaxasPercentuais = (preco * taxasProduto.percentuais) / 100;
       const valorTaxasFixas = taxasProduto.fixos;
       const totalTaxas = valorTaxasPercentuais + valorTaxasFixas;
-      const lucroLiquido = preco - custoTotalProduto - totalTaxas;
+      const custoBase = custoTotalProduto + (incluirCustoFixo ? custoFixoPorUnidade : 0);
+      const lucroLiquido = preco - custoBase - totalTaxas;
       const margemLiquida = preco > 0 ? (lucroLiquido / preco) * 100 : 0;
       return { preco, lucroLiquido, margemLiquida, totalTaxas };
     };
@@ -229,7 +232,7 @@ export default function Precificacao() {
       simulado: calcularLucros(precoSimulado),
       precoSugerido: precoSugerido > 0 ? calcularLucros(precoSugerido) : null,
     };
-  }, [produtoSelecionado, fichaTecnica, custoProducaoBase, custoMaoDeObra, custoEmbalagem, custoTotalProduto, precoSimulado, taxasProduto, custoFixoPorUnidade, precoSugerido]);
+  }, [produtoSelecionado, fichaTecnica, custoProducaoBase, custoMaoDeObra, custoEmbalagem, custoTotalProduto, precoSimulado, taxasProduto, custoFixoPorUnidade, precoSugerido, incluirCustoFixo]);
 
   const handleSalvarMaoDeObra = () => {
     atualizarConfigNegocio({
@@ -411,7 +414,7 @@ export default function Precificacao() {
           {/* Custo Fixo - Informativo */}
           <Alert className="bg-muted/30 border-muted">
             <Info className="h-4 w-4" />
-            <AlertDescription className="space-y-2">
+            <AlertDescription className="space-y-3">
               <p>
                 <strong>Custo fixo médio por unidade:</strong> {formatarMoeda(calculos.custoFixoPorUnidade)}
               </p>
@@ -420,6 +423,20 @@ export default function Precificacao() {
                 Produtos baratos não precisam absorver esse valor individualmente. 
                 O equilíbrio acontece pelo volume e pelo mix de vendas.
               </p>
+              <div className="flex items-center gap-3 pt-1">
+                <Switch
+                  checked={incluirCustoFixo}
+                  onCheckedChange={setIncluirCustoFixo}
+                />
+                <Label className="text-sm font-medium cursor-pointer" onClick={() => setIncluirCustoFixo(!incluirCustoFixo)}>
+                  Incluir custo fixo médio por unidade na simulação
+                </Label>
+              </div>
+              {incluirCustoFixo && (
+                <p className="text-xs text-success">
+                  ✅ Custo fixo de {formatarMoeda(calculos.custoFixoPorUnidade)} incluído no cálculo de lucro.
+                </p>
+              )}
             </AlertDescription>
           </Alert>
 
@@ -560,11 +577,16 @@ export default function Precificacao() {
                     <span className="text-destructive">-{formatarMoeda(calculos.atual.totalTaxas)}</span>
                   </div>
                   <div className="flex justify-between pt-2 border-t font-medium">
-                    <span>💰 Sobra no seu bolso</span>
+                    <span>💰 {incluirCustoFixo ? 'Lucro líquido por unidade' : 'Sobra no seu bolso (antes dos custos fixos)'}</span>
                     <span className={calculos.atual.lucroLiquido >= 0 ? 'text-success' : 'text-destructive'}>
                       {formatarMoeda(calculos.atual.lucroLiquido)} ({formatarPorcentagem(calculos.atual.margemLiquida)})
                     </span>
                   </div>
+                  {!incluirCustoFixo && (
+                    <p className="text-xs text-warning mt-2">
+                      ⚠️ Este valor não inclui os custos fixos do negócio. Ele considera apenas custos diretos da venda (ingredientes, embalagens e taxas).
+                    </p>
+                  )}
                 </div>
                 {calculos.atual.lucroLiquido < 0 && (
                   <Alert className="bg-destructive/10 border-destructive/30">
@@ -598,11 +620,16 @@ export default function Precificacao() {
                     <span className="text-destructive">-{formatarMoeda(calculos.simulado.totalTaxas)}</span>
                   </div>
                   <div className="flex justify-between pt-2 border-t font-medium">
-                    <span>💰 Sobra no seu bolso</span>
+                    <span>💰 {incluirCustoFixo ? 'Lucro líquido por unidade' : 'Sobra no seu bolso (antes dos custos fixos)'}</span>
                     <span className={calculos.simulado.lucroLiquido >= 0 ? 'text-success' : 'text-destructive'}>
                       {formatarMoeda(calculos.simulado.lucroLiquido)} ({formatarPorcentagem(calculos.simulado.margemLiquida)})
                     </span>
                   </div>
+                  {!incluirCustoFixo && (
+                    <p className="text-xs text-warning mt-2">
+                      ⚠️ Este valor não inclui os custos fixos do negócio. Ele considera apenas custos diretos da venda (ingredientes, embalagens e taxas).
+                    </p>
+                  )}
                 </div>
                 {calculos.atual.preco !== calculos.simulado.preco && (
                   <div className="pt-3 border-t">
