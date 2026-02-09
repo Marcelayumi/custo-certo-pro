@@ -153,12 +153,6 @@ export default function Produtos() {
     const fichaTecnica = produto.fichas_tecnicas?.[0];
     const temFicha = !!fichaTecnica;
     const precisaFicha = produto.tipo !== 'revenda';
-    const custoProducao = produto.tipo === 'revenda' 
-      ? Number(produto.custo_compra || 0)
-      : fichaTecnica?.custo_total 
-        ? Number(fichaTecnica.custo_total) / (produto.rendimento || 1)
-        : 0;
-    
     const isProduzido = produto.tipo !== 'revenda';
     
     return (
@@ -167,10 +161,10 @@ export default function Produtos() {
         className="animate-fade-in cursor-pointer transition-all hover:shadow-md hover:border-primary/50"
         onClick={() => abrirDialogEditar(produto)}
       >
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center justify-between">
+        <CardContent className="pt-4 pb-3">
+          <div className="flex items-center justify-between">
             <div className="truncate flex items-center gap-2">
-              <span>{produto.nome}</span>
+              <span className="font-medium">{produto.nome}</span>
               <Badge 
                 variant="outline" 
                 className={`text-xs font-normal ${isProduzido ? 'bg-success/10 text-success border-success/30' : 'bg-primary/10 text-primary border-primary/30'}`}
@@ -179,47 +173,17 @@ export default function Produtos() {
               </Badge>
             </div>
             <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                onClick={() => abrirDialogEditar(produto)}
-              >
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => abrirDialogEditar(produto)}>
                 <Pencil size={16} />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 text-destructive hover:text-destructive"
-                onClick={() => setProdutoExcluir(produto)}
-              >
+              <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setProdutoExcluir(produto)}>
                 <Trash2 size={16} />
               </Button>
             </div>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Preço de Venda</span>
-            <span className="font-semibold">{formatarMoeda(Number(produto.preco_venda))}</span>
           </div>
-          {produto.tipo === 'receita' && produto.rendimento > 1 && (
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Rendimento</span>
-              <span>{produto.rendimento} unidades</span>
-            </div>
-          )}
-          {(temFicha || produto.tipo === 'revenda') && (
-            <div className="flex justify-between pt-2 border-t border-border">
-              <span className="text-muted-foreground">Custo Unitário</span>
-              <span className="font-semibold text-destructive">
-                {formatarMoeda(custoProducao)}
-              </span>
-            </div>
-          )}
-          {/* Atalho ficha técnica */}
-          {precisaFicha && (
-            <div className="pt-2 border-t border-border" onClick={(e) => e.stopPropagation()}>
+          {/* Atalho ficha técnica - só mostra "Criar" quando falta */}
+          {precisaFicha && !temFicha && (
+            <div className="pt-3 mt-3 border-t border-border" onClick={(e) => e.stopPropagation()}>
               <Button
                 variant="outline"
                 size="sm"
@@ -227,15 +191,22 @@ export default function Produtos() {
                 onClick={() => navigate('/fichas-tecnicas')}
               >
                 <FileText size={14} className="mr-2" />
-                {temFicha ? 'Editar Ficha Técnica' : 'Criar Ficha Técnica'}
+                Criar Ficha Técnica
               </Button>
             </div>
           )}
-          {precisaFicha && !temFicha && (
-            <span className="text-xs text-warning flex items-center gap-1">
-              <AlertTriangle size={14} />
-              Falta ficha técnica
-            </span>
+          {precisaFicha && temFicha && (
+            <div className="pt-3 mt-3 border-t border-border" onClick={(e) => e.stopPropagation()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full text-xs"
+                onClick={() => navigate('/fichas-tecnicas')}
+              >
+                <FileText size={14} className="mr-2" />
+                Editar Ficha Técnica
+              </Button>
+            </div>
           )}
         </CardContent>
       </Card>
