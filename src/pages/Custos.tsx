@@ -159,21 +159,25 @@ export default function Custos() {
             </AlertDescription>
           </Alert>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
+            <div className="space-y-2">
               <Label className="input-label">Vendas Mensais (média)</Label>
-              <Input
-                type="number"
-                value={vendasInput}
-                onChange={(e) => setVendasInput(Number(e.target.value))}
-                onBlur={() => {
-                  if (vendasInput !== vendasMensais && vendasInput > 0) {
-                    atualizarConfig({ chave: 'vendas_mensais', valor: vendasInput.toString() });
-                  }
-                }}
-                className="bg-background"
-                min={1}
-              />
-              <p className="text-xs text-muted-foreground mt-1">
+              <div className="flex gap-2">
+                <Input
+                  type="number"
+                  value={vendasInput}
+                  onChange={(e) => setVendasInput(Number(e.target.value))}
+                  className="bg-background"
+                  min={1}
+                />
+                <Button 
+                  size="sm"
+                  disabled={vendasInput === vendasMensais || vendasInput <= 0}
+                  onClick={() => atualizarConfig({ chave: 'vendas_mensais', valor: vendasInput.toString() })}
+                >
+                  Salvar
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
                 Média total de produtos vendidos por mês.
               </p>
             </div>

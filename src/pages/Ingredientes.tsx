@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Carrot, Save, X, Search, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Pencil, Trash2, Carrot, Save, X, Search } from 'lucide-react';
 import { useIngredientes } from '@/hooks/useIngredientes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -133,9 +133,9 @@ export default function Ingredientes() {
         className="animate-fade-in cursor-pointer transition-all hover:shadow-md hover:border-primary/50"
         onClick={() => setExpandidoId(isExpandido ? null : ingrediente.id)}
       >
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center justify-between">
-            <span className="truncate">{nomeExibicao(ingrediente.nome)}</span>
+        <CardContent className="pt-4 pb-3">
+          <div className="flex items-center justify-between">
+            <span className="font-medium truncate">{nomeExibicao(ingrediente.nome)}</span>
             <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
               <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => abrirDialogEditar(ingrediente)}>
                 <Pencil size={16} />
@@ -144,16 +144,14 @@ export default function Ingredientes() {
                 <Trash2 size={16} />
               </Button>
             </div>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          <div className="flex justify-between pt-1">
-            <span className="font-medium">Custo por {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
-            <span className="font-bold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
           </div>
           
           {isExpandido && (
-            <div className="space-y-2 pt-2 border-t border-border animate-fade-in">
+            <div className="space-y-2 pt-3 mt-3 border-t border-border animate-fade-in text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Custo por {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
+                <span className="font-bold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
+              </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Unidade Base</span>
                 <span>{getUnidadeLabel(ingrediente.unidade_base)}</span>
@@ -168,10 +166,6 @@ export default function Ingredientes() {
               </div>
             </div>
           )}
-          
-          <div className="flex justify-center pt-1">
-            {isExpandido ? <ChevronUp size={14} className="text-muted-foreground" /> : <ChevronDown size={14} className="text-muted-foreground" />}
-          </div>
         </CardContent>
       </Card>
     );

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent, Info, Pencil } from 'lucide-react';
+import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent, Info, Pencil, BarChart3 } from 'lucide-react';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useCustosFixos, useConfiguracoes } from '@/hooks/useCustos';
+import { useFaturamento } from '@/hooks/useFaturamento';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
@@ -13,6 +14,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { format } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
 
 interface ProdutoAnalisado {
   id: string;
@@ -33,6 +37,12 @@ export default function Dashboard() {
   const { fichas, isLoading: loadingFichas } = useFichasTecnicas();
   const { totalCustosFixos, isLoading: loadingCustos } = useCustosFixos();
   const { vendasMensais } = useConfiguracoes();
+  const { 
+    faturamentos, 
+    isLoading: loadingFaturamento,
+    totalMes,
+    diasLancados,
+  } = useFaturamento();
   
   const [dialogAberto, setDialogAberto] = useState<DialogType>(null);
 
@@ -113,7 +123,22 @@ export default function Dashboard() {
     [produtosAnalisados]
   );
 
-  const isLoading = loadingProdutos || loadingFichas || loadingCustos;
+  // Relatório mensal
+  const relatorio = useMemo(() => {
+    if (faturamentos.length === 0) return null;
+    const faturamentoTotal = totalMes;
+    const custoFixoMensal = totalCustosFixos;
+    const lucroEstimado = faturamentoTotal - custoFixoMensal;
+    const margem = faturamentoTotal > 0 ? (lucroEstimado / faturamentoTotal) * 100 : 0;
+    const ticketMedio = diasLancados > 0 ? faturamentoTotal / diasLancados : 0;
+    const totalCredito = faturamentos.reduce((acc, f) => acc + Number(f.credito || 0), 0);
+    const totalDebito = faturamentos.reduce((acc, f) => acc + Number(f.debito || 0), 0);
+    const totalPix = faturamentos.reduce((acc, f) => acc + Number(f.pix || 0), 0);
+    const totalDinheiro = faturamentos.reduce((acc, f) => acc + Number(f.dinheiro || 0), 0);
+    return { faturamento: faturamentoTotal, custosFixos: custoFixoMensal, lucro: lucroEstimado, margem, ticketMedio, diasLancados, totalCredito, totalDebito, totalPix, totalDinheiro };
+  }, [faturamentos, totalMes, totalCustosFixos, diasLancados]);
+
+  const isLoading = loadingProdutos || loadingFichas || loadingCustos || loadingFaturamento;
 
   if (isLoading) {
     return (
@@ -390,6 +415,98 @@ export default function Dashboard() {
             </div>
           </DialogContent>
         </Dialog>
+
+        {/* Relatórios Mensais */}
+        {relatorio && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <BarChart3 size={20} />
+                Relatórios
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Accordion type="single" collapsible>
+                <AccordionItem value={format(new Date(), 'yyyy-MM')}>
+                  <AccordionTrigger className="hover:no-underline">
+                    <div className="flex items-center gap-3">
+                      <span className="font-medium capitalize">
+                        {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
+                      </span>
+                      <span className="text-sm text-muted-foreground">
+                        {formatarMoeda(relatorio.faturamento)}
+                      </span>
+                    </div>
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+                      <div className="p-4 bg-success/10 rounded-lg">
+                        <p className="text-xs text-muted-foreground">Faturamento</p>
+                        <p className="text-xl font-bold text-success">{formatarMoeda(relatorio.faturamento)}</p>
+                      </div>
+                      <div className="p-4 bg-destructive/10 rounded-lg">
+                        <p className="text-xs text-muted-foreground">Custos Fixos</p>
+                        <p className="text-xl font-bold text-destructive">{formatarMoeda(relatorio.custosFixos)}</p>
+                      </div>
+                      <div className={`p-4 rounded-lg ${relatorio.lucro >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
+                        <p className="text-xs text-muted-foreground">{relatorio.lucro >= 0 ? 'Lucro Estimado' : 'Prejuízo Estimado'}</p>
+                        <p className={`text-xl font-bold ${relatorio.lucro >= 0 ? 'text-success' : 'text-destructive'}`}>
+                          {formatarMoeda(relatorio.lucro)}
+                        </p>
+                      </div>
+                      <div className="p-4 bg-muted rounded-lg">
+                        <p className="text-xs text-muted-foreground">Margem</p>
+                        <p className="text-xl font-bold">{formatarPorcentagem(relatorio.margem)}</p>
+                      </div>
+                      <div className="p-4 bg-muted rounded-lg">
+                        <p className="text-xs text-muted-foreground">Ticket Médio Diário</p>
+                        <p className="text-xl font-bold">{formatarMoeda(relatorio.ticketMedio)}</p>
+                      </div>
+                      <div className="p-4 bg-muted rounded-lg">
+                        <p className="text-xs text-muted-foreground">Dias Lançados</p>
+                        <p className="text-xl font-bold">{relatorio.diasLancados}</p>
+                      </div>
+                    </div>
+                    {(relatorio.totalCredito > 0 || relatorio.totalDebito > 0 || relatorio.totalPix > 0 || relatorio.totalDinheiro > 0) && (
+                      <div className="border-t pt-4">
+                        <p className="text-sm font-medium mb-3">Resumo por forma de pagamento</p>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                          {relatorio.totalCredito > 0 && (
+                            <div className="p-3 bg-muted/50 rounded-lg">
+                              <p className="text-xs text-muted-foreground">Crédito</p>
+                              <p className="font-semibold">{formatarMoeda(relatorio.totalCredito)}</p>
+                            </div>
+                          )}
+                          {relatorio.totalDebito > 0 && (
+                            <div className="p-3 bg-muted/50 rounded-lg">
+                              <p className="text-xs text-muted-foreground">Débito</p>
+                              <p className="font-semibold">{formatarMoeda(relatorio.totalDebito)}</p>
+                            </div>
+                          )}
+                          {relatorio.totalPix > 0 && (
+                            <div className="p-3 bg-muted/50 rounded-lg">
+                              <p className="text-xs text-muted-foreground">PIX</p>
+                              <p className="font-semibold">{formatarMoeda(relatorio.totalPix)}</p>
+                            </div>
+                          )}
+                          {relatorio.totalDinheiro > 0 && (
+                            <div className="p-3 bg-muted/50 rounded-lg">
+                              <p className="text-xs text-muted-foreground">Dinheiro</p>
+                              <p className="font-semibold">{formatarMoeda(relatorio.totalDinheiro)}</p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    <p className="text-xs text-muted-foreground mt-4">
+                      💡 Este relatório é gerado automaticamente com base nos lançamentos diários e custos fixos cadastrados.
+                    </p>
+                  </AccordionContent>
+                </AccordionItem>
+              </Accordion>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </TooltipProvider>
   );

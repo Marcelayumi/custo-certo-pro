@@ -170,8 +170,7 @@ export default function FichaTecnica() {
   };
 
   const renderFichaCard = (produto: any) => {
-    const ficha = fichas.find(f => f.produto_id === produto.id);
-    const custoUn = ficha ? Number(ficha.custo_total) / (produto.rendimento || 1) : 0;
+    const isProduzido = produto.tipo !== 'revenda';
     
     return (
       <Card 
@@ -179,24 +178,16 @@ export default function FichaTecnica() {
         className="cursor-pointer transition-all hover:shadow-md hover:border-primary/50"
         onClick={() => abrirFicha(produto.id)}
       >
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center justify-between">
-            <span className="truncate">{produto.nome}</span>
-            <Badge variant="outline" className="text-xs">
-              {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
+        <CardContent className="pt-4 pb-3">
+          <div className="flex items-center justify-between">
+            <span className="font-medium truncate">{produto.nome}</span>
+            <Badge 
+              variant="outline" 
+              className={`text-xs font-normal ${isProduzido ? 'bg-success/10 text-success border-success/30' : 'bg-primary/10 text-primary border-primary/30'}`}
+            >
+              {isProduzido ? 'Produzido' : 'Revenda'}
             </Badge>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex justify-between items-center text-sm">
-            <span className="text-muted-foreground">Custo unitário</span>
-            <span className="font-semibold text-primary">{formatarMoeda(custoUn)}</span>
           </div>
-          {produto.rendimento > 1 && (
-            <p className="text-xs text-muted-foreground mt-1">
-              Rende {produto.rendimento} unidades
-            </p>
-          )}
         </CardContent>
       </Card>
     );
