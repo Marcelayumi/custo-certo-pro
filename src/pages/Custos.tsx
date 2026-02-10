@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Settings, Percent, DollarSign, Home, Building2, Info, Pencil, ChevronDown, ChevronUp } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Plus, Trash2, Settings, Percent, DollarSign, Home, Building2, Info, Pencil, ChevronDown, ChevronUp, CalendarIcon, X, CreditCard, Banknote, Smartphone, Wallet } from 'lucide-react';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,11 @@ import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
+import { format, isWithinInterval, startOfDay, endOfDay, parseISO } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+import { cn } from '@/lib/utils';
 import {
   Dialog,
   DialogContent,
@@ -49,9 +54,40 @@ export default function Custos() {
   const [variaveisAbertos, setVariaveisAbertos] = useState(false);
   const [novoFixoNome, setNovoFixoNome] = useState('');
   const [novoVariavelNome, setNovoVariavelNome] = useState('');
+  const [filtroDataInicio, setFiltroDataInicio] = useState<Date | undefined>(undefined);
+  const [filtroDataFim, setFiltroDataFim] = useState<Date | undefined>(undefined);
+  const filtroAtivo = filtroDataInicio && filtroDataFim;
+  
+  const custosVariaveisFiltrados = useMemo(() => {
+    if (!filtroDataInicio || !filtroDataFim) return custosVariaveis;
+    return custosVariaveis.filter(c => {
+      const dataCusto = parseISO(c.created_at);
+      return isWithinInterval(dataCusto, {
+        start: startOfDay(filtroDataInicio),
+        end: endOfDay(filtroDataFim),
+      });
+    });
+  }, [custosVariaveis, filtroDataInicio, filtroDataFim]);
+
+  const resumoFiltro = useMemo(() => {
+    const ativos = custosVariaveisFiltrados.filter(c => c.ativo);
+    const total = ativos.reduce((acc, c) => acc + Number(c.valor), 0);
+    const porPagamento = {
+      credito: ativos.filter(c => (c as any).forma_pagamento === 'credito').reduce((acc, c) => acc + Number(c.valor), 0),
+      debito: ativos.filter(c => (c as any).forma_pagamento === 'debito').reduce((acc, c) => acc + Number(c.valor), 0),
+      pix: ativos.filter(c => (c as any).forma_pagamento === 'pix').reduce((acc, c) => acc + Number(c.valor), 0),
+      dinheiro: ativos.filter(c => !((c as any).forma_pagamento) || (c as any).forma_pagamento === 'dinheiro').reduce((acc, c) => acc + Number(c.valor), 0),
+    };
+    return { total, porPagamento, quantidade: ativos.length };
+  }, [custosVariaveisFiltrados]);
   
   const [vendasInput, setVendasInput] = useState(vendasMensais);
   const debouncedVendas = useDebounce(vendasInput, 800);
+
+  const limparFiltro = () => {
+    setFiltroDataInicio(undefined);
+    setFiltroDataFim(undefined);
+  };
 
   useEffect(() => {
     setVendasInput(vendasMensais);
@@ -275,10 +311,81 @@ export default function Custos() {
                 Compras de mercado impactam o custo dos produtos através das fichas técnicas, conforme o uso dos ingredientes. Taxas de venda (cartão, iFood) ficam apenas na tela de Precificação.
               </AlertDescription>
             </Alert>
+
+            {/* Filtro por período */}
+            <div className="p-3 rounded-lg border bg-muted/20 space-y-3">
+              <p className="text-xs text-muted-foreground flex items-center gap-1">
+                <CalendarIcon size={12} />
+                Use o período para analisar quanto você realmente gastou em compras e custos variáveis.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" size="sm" className={cn("h-8 text-xs", !filtroDataInicio && "text-muted-foreground")}>
+                      <CalendarIcon size={12} className="mr-1" />
+                      {filtroDataInicio ? format(filtroDataInicio, "dd/MM/yyyy") : "Data inicial"}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar mode="single" selected={filtroDataInicio} onSelect={setFiltroDataInicio} initialFocus className="p-3 pointer-events-auto" locale={ptBR} />
+                  </PopoverContent>
+                </Popover>
+                <span className="text-xs text-muted-foreground">até</span>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" size="sm" className={cn("h-8 text-xs", !filtroDataFim && "text-muted-foreground")}>
+                      <CalendarIcon size={12} className="mr-1" />
+                      {filtroDataFim ? format(filtroDataFim, "dd/MM/yyyy") : "Data final"}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar mode="single" selected={filtroDataFim} onSelect={setFiltroDataFim} initialFocus className="p-3 pointer-events-auto" locale={ptBR} />
+                  </PopoverContent>
+                </Popover>
+                {filtroAtivo && (
+                  <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={limparFiltro}>
+                    <X size={12} className="mr-1" />
+                    Limpar
+                  </Button>
+                )}
+              </div>
+
+              {/* Resumo do período filtrado */}
+              {filtroAtivo && (
+                <div className="space-y-2 pt-2 border-t">
+                  <p className="text-xs font-medium">
+                    Período: {format(filtroDataInicio!, "dd/MM/yyyy")} a {format(filtroDataFim!, "dd/MM/yyyy")} — {resumoFiltro.quantidade} lançamento(s)
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="p-2 rounded bg-muted/40 text-center">
+                      <p className="text-[10px] text-muted-foreground flex items-center justify-center gap-1"><CreditCard size={10} /> Crédito</p>
+                      <p className="text-sm font-semibold">{formatarMoeda(resumoFiltro.porPagamento.credito)}</p>
+                    </div>
+                    <div className="p-2 rounded bg-muted/40 text-center">
+                      <p className="text-[10px] text-muted-foreground flex items-center justify-center gap-1"><Banknote size={10} /> Débito</p>
+                      <p className="text-sm font-semibold">{formatarMoeda(resumoFiltro.porPagamento.debito)}</p>
+                    </div>
+                    <div className="p-2 rounded bg-muted/40 text-center">
+                      <p className="text-[10px] text-muted-foreground flex items-center justify-center gap-1"><Smartphone size={10} /> PIX</p>
+                      <p className="text-sm font-semibold">{formatarMoeda(resumoFiltro.porPagamento.pix)}</p>
+                    </div>
+                    <div className="p-2 rounded bg-muted/40 text-center">
+                      <p className="text-[10px] text-muted-foreground flex items-center justify-center gap-1"><Wallet size={10} /> Dinheiro</p>
+                      <p className="text-sm font-semibold">{formatarMoeda(resumoFiltro.porPagamento.dinheiro)}</p>
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-primary/10 text-center">
+                    <p className="text-xs text-muted-foreground">Total no período</p>
+                    <p className="text-lg font-bold text-primary">{formatarMoeda(resumoFiltro.total)}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {!variaveisAbertos ? (
               <Button variant="outline" onClick={() => setVariaveisAbertos(true)} className="w-full">
                 <ChevronDown size={16} className="mr-2" />
-                Ver custos variáveis ({custosVariaveis.length})
+                Ver custos variáveis ({custosVariaveisFiltrados.length})
               </Button>
             ) : (
               <>
@@ -286,7 +393,7 @@ export default function Custos() {
                   <ChevronUp size={16} className="mr-2" />
                   Fechar lista
                 </Button>
-                {custosVariaveis.map((custo) => (
+                {custosVariaveisFiltrados.map((custo) => (
                   <CustoVariavelItem
                     key={custo.id}
                     custo={custo}
@@ -296,6 +403,9 @@ export default function Custos() {
                     onRemove={() => removerVariavel(custo.id)}
                   />
                 ))}
+                {custosVariaveisFiltrados.length === 0 && filtroAtivo && (
+                  <p className="text-sm text-muted-foreground text-center py-4">Nenhum custo variável encontrado neste período.</p>
+                )}
               </>
             )}
           </CardContent>
