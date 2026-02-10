@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Settings, Percent, DollarSign, Home, Building2, Info, Pencil } from 'lucide-react';
+import { Plus, Trash2, Settings, Percent, DollarSign, Home, Building2, Info, Pencil, ChevronDown, ChevronUp } from 'lucide-react';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { Button } from '@/components/ui/button';
@@ -44,6 +44,9 @@ export default function Custos() {
 
   const [dialogFixoAberto, setDialogFixoAberto] = useState(false);
   const [dialogVariavelAberto, setDialogVariavelAberto] = useState(false);
+  const [novoVariavelPagamento, setNovoVariavelPagamento] = useState<string>('dinheiro');
+  const [fixosAbertos, setFixosAbertos] = useState(false);
+  const [variaveisAbertos, setVariaveisAbertos] = useState(false);
   const [novoFixoNome, setNovoFixoNome] = useState('');
   const [novoVariavelNome, setNovoVariavelNome] = useState('');
   
@@ -79,8 +82,9 @@ export default function Custos() {
 
   const handleAdicionarVariavel = () => {
     if (!novoVariavelNome.trim()) return;
-    adicionarVariavel({ nome: novoVariavelNome, tipo: 'fixo', valor: 0 });
+    adicionarVariavel({ nome: novoVariavelNome, tipo: 'fixo', valor: 0, forma_pagamento: novoVariavelPagamento } as any);
     setNovoVariavelNome('');
+    setNovoVariavelPagamento('dinheiro');
     setDialogVariavelAberto(false);
   };
 
@@ -218,19 +222,32 @@ export default function Custos() {
                 </AlertDescription>
               </Alert>
             )}
-            {custosFixos.map((custo) => (
-              <CustoFixoItem
-                key={custo.id}
-                custo={custo}
-                trabalhaEmCasa={trabalhaEmCasa}
-                onToggle={(checked) => atualizarFixo({ id: custo.id, ativo: checked })}
-                onUpdate={handleAtualizarFixo}
-                onRemove={() => removerFixo(custo.id)}
-                onUpdateCompartilhado={(compartilhado, percentual) => {
-                  atualizarFixo({ id: custo.id, compartilhado, percentual_negocio: percentual } as any);
-                }}
-              />
-            ))}
+            {!fixosAbertos ? (
+              <Button variant="outline" onClick={() => setFixosAbertos(true)} className="w-full">
+                <ChevronDown size={16} className="mr-2" />
+                Ver custos fixos ({custosFixos.length})
+              </Button>
+            ) : (
+              <>
+                <Button variant="ghost" size="sm" onClick={() => setFixosAbertos(false)} className="mb-2">
+                  <ChevronUp size={16} className="mr-2" />
+                  Fechar lista
+                </Button>
+                {custosFixos.map((custo) => (
+                  <CustoFixoItem
+                    key={custo.id}
+                    custo={custo}
+                    trabalhaEmCasa={trabalhaEmCasa}
+                    onToggle={(checked) => atualizarFixo({ id: custo.id, ativo: checked })}
+                    onUpdate={handleAtualizarFixo}
+                    onRemove={() => removerFixo(custo.id)}
+                    onUpdateCompartilhado={(compartilhado, percentual) => {
+                      atualizarFixo({ id: custo.id, compartilhado, percentual_negocio: percentual } as any);
+                    }}
+                  />
+                ))}
+              </>
+            )}
           </CardContent>
         </Card>
 
@@ -258,15 +275,29 @@ export default function Custos() {
                 Compras de mercado impactam o custo dos produtos através das fichas técnicas, conforme o uso dos ingredientes. Taxas de venda (cartão, iFood) ficam apenas na tela de Precificação.
               </AlertDescription>
             </Alert>
-            {custosVariaveis.map((custo) => (
-              <CustoVariavelItem
-                key={custo.id}
-                custo={custo}
-                onToggle={(checked) => atualizarVariavel({ id: custo.id, ativo: checked })}
-                onUpdate={handleAtualizarVariavel}
-                onRemove={() => removerVariavel(custo.id)}
-              />
-            ))}
+            {!variaveisAbertos ? (
+              <Button variant="outline" onClick={() => setVariaveisAbertos(true)} className="w-full">
+                <ChevronDown size={16} className="mr-2" />
+                Ver custos variáveis ({custosVariaveis.length})
+              </Button>
+            ) : (
+              <>
+                <Button variant="ghost" size="sm" onClick={() => setVariaveisAbertos(false)} className="mb-2">
+                  <ChevronUp size={16} className="mr-2" />
+                  Fechar lista
+                </Button>
+                {custosVariaveis.map((custo) => (
+                  <CustoVariavelItem
+                    key={custo.id}
+                    custo={custo}
+                    onToggle={(checked) => atualizarVariavel({ id: custo.id, ativo: checked })}
+                    onUpdate={handleAtualizarVariavel}
+                    onUpdatePagamento={(forma) => atualizarVariavel({ id: custo.id, forma_pagamento: forma } as any)}
+                    onRemove={() => removerVariavel(custo.id)}
+                  />
+                ))}
+              </>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -308,6 +339,27 @@ export default function Custos() {
                 onChange={(e) => setNovoVariavelNome(e.target.value)}
                 className="bg-background"
               />
+            </div>
+            <div>
+              <Label className="input-label">Forma de pagamento</Label>
+              <div className="grid grid-cols-2 gap-2 mt-1">
+                {[
+                  { value: 'credito', label: 'Crédito' },
+                  { value: 'debito', label: 'Débito' },
+                  { value: 'pix', label: 'PIX' },
+                  { value: 'dinheiro', label: 'Dinheiro' },
+                ].map(opt => (
+                  <Button
+                    key={opt.value}
+                    type="button"
+                    variant={novoVariavelPagamento === opt.value ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setNovoVariavelPagamento(opt.value)}
+                  >
+                    {opt.label}
+                  </Button>
+                ))}
+              </div>
             </div>
           </div>
           <DialogFooter>
@@ -392,10 +444,18 @@ function CustoFixoItem({ custo, trabalhaEmCasa, onToggle, onUpdate, onRemove, on
   );
 }
 
-function CustoVariavelItem({ custo, onToggle, onUpdate, onRemove }: {
+const FORMAS_PAGAMENTO = [
+  { value: 'credito', label: 'Crédito' },
+  { value: 'debito', label: 'Débito' },
+  { value: 'pix', label: 'PIX' },
+  { value: 'dinheiro', label: 'Dinheiro' },
+];
+
+function CustoVariavelItem({ custo, onToggle, onUpdate, onUpdatePagamento, onRemove }: {
   custo: any;
   onToggle: (checked: boolean) => void;
   onUpdate: (id: string, valor: number) => void;
+  onUpdatePagamento: (forma: string) => void;
   onRemove: () => void;
 }) {
   const [valor, setValor] = useState(Number(custo.valor));
@@ -411,16 +471,37 @@ function CustoVariavelItem({ custo, onToggle, onUpdate, onRemove }: {
     }
   }, [debouncedValor, custo.id, custo.valor, onUpdate]);
 
+  const formaPagamento = custo.forma_pagamento || 'dinheiro';
+
   return (
-    <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
-      <Switch checked={custo.ativo} onCheckedChange={onToggle} />
-      <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
-        {custo.nome}
-      </span>
-      <InputMoeda value={valor} onChange={setValor} className="w-32 bg-background" disabled={!custo.ativo} />
-      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={onRemove}>
-        <Trash2 size={16} />
-      </Button>
+    <div className="p-3 bg-muted/30 rounded-lg space-y-2">
+      <div className="flex items-center gap-3">
+        <Switch checked={custo.ativo} onCheckedChange={onToggle} />
+        <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
+          {custo.nome}
+        </span>
+        <InputMoeda value={valor} onChange={setValor} className="w-32 bg-background" disabled={!custo.ativo} />
+        <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={onRemove}>
+          <Trash2 size={16} />
+        </Button>
+      </div>
+      {custo.ativo && (
+        <div className="pl-10 flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">Pago com:</span>
+          {FORMAS_PAGAMENTO.map(opt => (
+            <Button
+              key={opt.value}
+              type="button"
+              variant={formaPagamento === opt.value ? 'default' : 'outline'}
+              size="sm"
+              className="h-6 text-[10px] px-2"
+              onClick={() => onUpdatePagamento(opt.value)}
+            >
+              {opt.label}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
