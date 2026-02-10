@@ -71,15 +71,15 @@ export default function Custos() {
   }, [custosVariaveis, filtroDataInicio, filtroDataFim]);
 
   const resumoFiltro = useMemo(() => {
-    const ativos = custosVariaveisFiltrados.filter(c => c.ativo);
-    const total = ativos.reduce((acc, c) => acc + Number(c.valor), 0);
+    const total = custosVariaveisFiltrados.reduce((acc, c) => acc + Number(c.valor), 0);
+    const items = custosVariaveisFiltrados;
     const porPagamento = {
-      credito: ativos.filter(c => (c as any).forma_pagamento === 'credito').reduce((acc, c) => acc + Number(c.valor), 0),
-      debito: ativos.filter(c => (c as any).forma_pagamento === 'debito').reduce((acc, c) => acc + Number(c.valor), 0),
-      pix: ativos.filter(c => (c as any).forma_pagamento === 'pix').reduce((acc, c) => acc + Number(c.valor), 0),
-      dinheiro: ativos.filter(c => !((c as any).forma_pagamento) || (c as any).forma_pagamento === 'dinheiro').reduce((acc, c) => acc + Number(c.valor), 0),
+      credito: items.filter(c => (c as any).forma_pagamento === 'credito').reduce((acc, c) => acc + Number(c.valor), 0),
+      debito: items.filter(c => (c as any).forma_pagamento === 'debito').reduce((acc, c) => acc + Number(c.valor), 0),
+      pix: items.filter(c => (c as any).forma_pagamento === 'pix').reduce((acc, c) => acc + Number(c.valor), 0),
+      dinheiro: items.filter(c => !((c as any).forma_pagamento) || (c as any).forma_pagamento === 'dinheiro').reduce((acc, c) => acc + Number(c.valor), 0),
     };
-    return { total, porPagamento, quantidade: ativos.length };
+    return { total, porPagamento, quantidade: items.length };
   }, [custosVariaveisFiltrados]);
   
   const [vendasInput, setVendasInput] = useState(vendasMensais);
@@ -399,9 +399,9 @@ export default function Custos() {
                   <CustoVariavelItem
                     key={custo.id}
                     custo={custo}
-                    onToggle={(checked) => atualizarVariavel({ id: custo.id, ativo: checked })}
                     onUpdate={handleAtualizarVariavel}
                     onUpdatePagamento={(forma) => atualizarVariavel({ id: custo.id, forma_pagamento: forma } as any)}
+                    onUpdateData={(data) => atualizarVariavel({ id: custo.id, data_lancamento: data } as any)}
                     onRemove={() => removerVariavel(custo.id)}
                   />
                 ))}
@@ -578,14 +578,15 @@ const FORMAS_PAGAMENTO = [
   { value: 'dinheiro', label: 'Dinheiro' },
 ];
 
-function CustoVariavelItem({ custo, onToggle, onUpdate, onUpdatePagamento, onRemove }: {
+function CustoVariavelItem({ custo, onUpdate, onUpdatePagamento, onUpdateData, onRemove }: {
   custo: any;
-  onToggle: (checked: boolean) => void;
   onUpdate: (id: string, valor: number) => void;
   onUpdatePagamento: (forma: string) => void;
+  onUpdateData: (data: string) => void;
   onRemove: () => void;
 }) {
   const [valor, setValor] = useState(Number(custo.valor));
+  const [editando, setEditando] = useState(false);
   const debouncedValor = useDebounce(valor, 600);
 
   useEffect(() => {
@@ -603,37 +604,65 @@ function CustoVariavelItem({ custo, onToggle, onUpdate, onUpdatePagamento, onRem
   return (
     <div className="p-3 bg-muted/30 rounded-lg space-y-2">
       <div className="flex items-center gap-3">
-        <Switch checked={custo.ativo} onCheckedChange={onToggle} />
         <div className="flex-1">
-          <span className={`text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
-            {custo.nome}
-          </span>
+          <span className="text-sm">{custo.nome}</span>
           {custo.data_lancamento && (
             <span className="text-[10px] text-muted-foreground ml-2">
               {format(parseISO(custo.data_lancamento), "dd/MM/yyyy")}
             </span>
           )}
+          <span className="text-[10px] text-muted-foreground ml-2">
+            • {FORMAS_PAGAMENTO.find(f => f.value === formaPagamento)?.label || 'Dinheiro'}
+          </span>
         </div>
-        <InputMoeda value={valor} onChange={setValor} className="w-32 bg-background" disabled={!custo.ativo} />
+        <InputMoeda value={valor} onChange={setValor} className="w-32 bg-background" />
+        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditando(!editando)}>
+          {editando ? <ChevronUp size={16} /> : <Pencil size={16} />}
+        </Button>
         <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={onRemove}>
           <Trash2 size={16} />
         </Button>
       </div>
-      {custo.ativo && (
-        <div className="pl-10 flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">Pago com:</span>
-          {FORMAS_PAGAMENTO.map(opt => (
-            <Button
-              key={opt.value}
-              type="button"
-              variant={formaPagamento === opt.value ? 'default' : 'outline'}
-              size="sm"
-              className="h-6 text-[10px] px-2"
-              onClick={() => onUpdatePagamento(opt.value)}
-            >
-              {opt.label}
-            </Button>
-          ))}
+      {editando && (
+        <div className="pl-0 space-y-3 pt-2 border-t border-border/50">
+          <div>
+            <span className="text-xs text-muted-foreground">Forma de pagamento:</span>
+            <div className="flex items-center gap-2 mt-1">
+              {FORMAS_PAGAMENTO.map(opt => (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  variant={formaPagamento === opt.value ? 'default' : 'outline'}
+                  size="sm"
+                  className="h-6 text-[10px] px-2"
+                  onClick={() => onUpdatePagamento(opt.value)}
+                >
+                  {opt.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="text-xs text-muted-foreground">Data da compra:</span>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" size="sm" className="ml-2 h-7 text-xs">
+                  <CalendarIcon size={12} className="mr-1" />
+                  {custo.data_lancamento ? format(parseISO(custo.data_lancamento), "dd/MM/yyyy") : "Selecionar"}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="start">
+                <Calendar
+                  mode="single"
+                  selected={custo.data_lancamento ? parseISO(custo.data_lancamento) : undefined}
+                  onSelect={(d) => d && onUpdateData(format(d, 'yyyy-MM-dd'))}
+                  initialFocus
+                  className="p-3 pointer-events-auto"
+                  locale={ptBR}
+                />
+              </PopoverContent>
+            </Popover>
+          </div>
         </div>
       )}
     </div>
