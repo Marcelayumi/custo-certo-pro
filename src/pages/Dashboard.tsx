@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent, Info, Pencil, BarChart3 } from 'lucide-react';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
-import { useCustosFixos, useConfiguracoes } from '@/hooks/useCustos';
+import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
 import { useFaturamento } from '@/hooks/useFaturamento';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -36,6 +36,7 @@ export default function Dashboard() {
   const { produtos, isLoading: loadingProdutos } = useProdutos();
   const { fichas, isLoading: loadingFichas } = useFichasTecnicas();
   const { totalCustosFixos, isLoading: loadingCustos } = useCustosFixos();
+  const { custosVariaveis, isLoading: loadingCustosVar } = useCustosVariaveis();
   const { vendasMensais } = useConfiguracoes();
   const { 
     faturamentos, 
@@ -123,22 +124,41 @@ export default function Dashboard() {
     [produtosAnalisados]
   );
 
+  // Total custos variáveis
+  const totalCustosVariaveis = useMemo(() => {
+    return custosVariaveis
+      .filter(c => c.ativo)
+      .reduce((acc, c) => acc + Number(c.valor), 0);
+  }, [custosVariaveis]);
+
+  // Custos variáveis por forma de pagamento
+  const custosVarPorPagamento = useMemo(() => {
+    const ativos = custosVariaveis.filter(c => c.ativo);
+    return {
+      credito: ativos.filter(c => (c as any).forma_pagamento === 'credito').reduce((acc, c) => acc + Number(c.valor), 0),
+      debito: ativos.filter(c => (c as any).forma_pagamento === 'debito').reduce((acc, c) => acc + Number(c.valor), 0),
+      pix: ativos.filter(c => (c as any).forma_pagamento === 'pix').reduce((acc, c) => acc + Number(c.valor), 0),
+      dinheiro: ativos.filter(c => (c as any).forma_pagamento === 'dinheiro').reduce((acc, c) => acc + Number(c.valor), 0),
+    };
+  }, [custosVariaveis]);
+
   // Relatório mensal
   const relatorio = useMemo(() => {
     if (faturamentos.length === 0) return null;
     const faturamentoTotal = totalMes;
     const custoFixoMensal = totalCustosFixos;
-    const lucroEstimado = faturamentoTotal - custoFixoMensal;
-    const margem = faturamentoTotal > 0 ? (lucroEstimado / faturamentoTotal) * 100 : 0;
+    const custoVariavelMensal = totalCustosVariaveis;
+    const resultado = faturamentoTotal - custoFixoMensal - custoVariavelMensal;
+    const margem = faturamentoTotal > 0 ? (resultado / faturamentoTotal) * 100 : 0;
     const ticketMedio = diasLancados > 0 ? faturamentoTotal / diasLancados : 0;
     const totalCredito = faturamentos.reduce((acc, f) => acc + Number(f.credito || 0), 0);
     const totalDebito = faturamentos.reduce((acc, f) => acc + Number(f.debito || 0), 0);
     const totalPix = faturamentos.reduce((acc, f) => acc + Number(f.pix || 0), 0);
     const totalDinheiro = faturamentos.reduce((acc, f) => acc + Number(f.dinheiro || 0), 0);
-    return { faturamento: faturamentoTotal, custosFixos: custoFixoMensal, lucro: lucroEstimado, margem, ticketMedio, diasLancados, totalCredito, totalDebito, totalPix, totalDinheiro };
-  }, [faturamentos, totalMes, totalCustosFixos, diasLancados]);
+    return { faturamento: faturamentoTotal, custosFixos: custoFixoMensal, custosVariaveis: custoVariavelMensal, resultado, margem, ticketMedio, diasLancados, totalCredito, totalDebito, totalPix, totalDinheiro };
+  }, [faturamentos, totalMes, totalCustosFixos, totalCustosVariaveis, diasLancados]);
 
-  const isLoading = loadingProdutos || loadingFichas || loadingCustos || loadingFaturamento;
+  const isLoading = loadingProdutos || loadingFichas || loadingCustos || loadingCustosVar || loadingFaturamento;
 
   if (isLoading) {
     return (
@@ -439,37 +459,63 @@ export default function Dashboard() {
                     </div>
                   </AccordionTrigger>
                   <AccordionContent>
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                       <div className="p-4 bg-success/10 rounded-lg">
-                        <p className="text-xs text-muted-foreground">Faturamento</p>
+                        <p className="text-xs text-muted-foreground">Faturamento Total</p>
                         <p className="text-xl font-bold text-success">{formatarMoeda(relatorio.faturamento)}</p>
                       </div>
                       <div className="p-4 bg-destructive/10 rounded-lg">
-                        <p className="text-xs text-muted-foreground">Custos Fixos</p>
+                        <p className="text-xs text-muted-foreground">Custos Fixos Totais</p>
                         <p className="text-xl font-bold text-destructive">{formatarMoeda(relatorio.custosFixos)}</p>
                       </div>
-                      <div className={`p-4 rounded-lg ${relatorio.lucro >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
-                        <p className="text-xs text-muted-foreground">{relatorio.lucro >= 0 ? 'Lucro Estimado' : 'Prejuízo Estimado'}</p>
-                        <p className={`text-xl font-bold ${relatorio.lucro >= 0 ? 'text-success' : 'text-destructive'}`}>
-                          {formatarMoeda(relatorio.lucro)}
+                      <div className="p-4 bg-warning/10 rounded-lg">
+                        <p className="text-xs text-muted-foreground">Custos Variáveis Totais</p>
+                        <p className="text-xl font-bold text-warning">{formatarMoeda(relatorio.custosVariaveis)}</p>
+                      </div>
+                      <div className={`p-4 rounded-lg ${relatorio.resultado >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
+                        <p className="text-xs text-muted-foreground">{relatorio.resultado >= 0 ? 'Lucro do Período' : 'Prejuízo do Período'}</p>
+                        <p className={`text-xl font-bold ${relatorio.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
+                          {formatarMoeda(relatorio.resultado)}
                         </p>
                       </div>
-                      <div className="p-4 bg-muted rounded-lg">
-                        <p className="text-xs text-muted-foreground">Margem</p>
-                        <p className="text-xl font-bold">{formatarPorcentagem(relatorio.margem)}</p>
+                    </div>
+
+                    {/* Custos Variáveis por Forma de Pagamento */}
+                    <div className="border-t pt-4 mb-4">
+                      <p className="text-sm font-medium mb-2">💳 Custos Variáveis por Forma de Pagamento</p>
+                      <p className="text-xs text-muted-foreground mb-3">
+                        Custos variáveis representam gastos diretamente ligados à produção ou operação, como mercado, embalagens e outros custos do dia a dia.
+                      </p>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <div className="p-3 bg-muted/50 rounded-lg">
+                          <p className="text-xs text-muted-foreground">Crédito</p>
+                          <p className="font-semibold">{formatarMoeda(custosVarPorPagamento.credito)}</p>
+                        </div>
+                        <div className="p-3 bg-muted/50 rounded-lg">
+                          <p className="text-xs text-muted-foreground">Débito</p>
+                          <p className="font-semibold">{formatarMoeda(custosVarPorPagamento.debito)}</p>
+                        </div>
+                        <div className="p-3 bg-muted/50 rounded-lg">
+                          <p className="text-xs text-muted-foreground">PIX</p>
+                          <p className="font-semibold">{formatarMoeda(custosVarPorPagamento.pix)}</p>
+                        </div>
+                        <div className="p-3 bg-muted/50 rounded-lg">
+                          <p className="text-xs text-muted-foreground">Dinheiro</p>
+                          <p className="font-semibold">{formatarMoeda(custosVarPorPagamento.dinheiro)}</p>
+                        </div>
                       </div>
-                      <div className="p-4 bg-muted rounded-lg">
-                        <p className="text-xs text-muted-foreground">Ticket Médio Diário</p>
-                        <p className="text-xl font-bold">{formatarMoeda(relatorio.ticketMedio)}</p>
-                      </div>
-                      <div className="p-4 bg-muted rounded-lg">
-                        <p className="text-xs text-muted-foreground">Dias Lançados</p>
-                        <p className="text-xl font-bold">{relatorio.diasLancados}</p>
+                      <div className="mt-3 p-3 bg-muted/30 rounded-lg">
+                        <div className="flex justify-between items-center">
+                          <p className="text-xs text-muted-foreground font-medium">Total Custos Variáveis</p>
+                          <p className="font-bold">{formatarMoeda(totalCustosVariaveis)}</p>
+                        </div>
                       </div>
                     </div>
+
+                    {/* Resumo vendas por forma de pagamento */}
                     {(relatorio.totalCredito > 0 || relatorio.totalDebito > 0 || relatorio.totalPix > 0 || relatorio.totalDinheiro > 0) && (
                       <div className="border-t pt-4">
-                        <p className="text-sm font-medium mb-3">Resumo por forma de pagamento</p>
+                        <p className="text-sm font-medium mb-3">🧾 Faturamento por forma de pagamento</p>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                           {relatorio.totalCredito > 0 && (
                             <div className="p-3 bg-muted/50 rounded-lg">
@@ -499,7 +545,7 @@ export default function Dashboard() {
                       </div>
                     )}
                     <p className="text-xs text-muted-foreground mt-4">
-                      💡 Este relatório é gerado automaticamente com base nos lançamentos diários e custos fixos cadastrados.
+                      💡 Este relatório é gerado automaticamente com base nos lançamentos diários, custos fixos e custos variáveis cadastrados.
                     </p>
                   </AccordionContent>
                 </AccordionItem>

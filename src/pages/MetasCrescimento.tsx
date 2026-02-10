@@ -483,12 +483,12 @@ export default function MetasCrescimento() {
                       label={{ value: `Meta ${formatarMoeda(metaDiariaIdeal)}`, position: 'insideTopRight', fontSize: 10, fill: 'hsl(var(--primary))' }} 
                     />
                   )}
-                  {pontoEquilibrioDiario > 0 && (
+                  {totalCustosFixos > 0 && (
                     <ReferenceLine 
-                      y={pontoEquilibrioDiario} 
+                      y={totalCustosFixos} 
                       stroke="hsl(var(--destructive))" 
                       strokeDasharray="3 3" 
-                      label={{ value: `Custos Fixos ${formatarMoeda(pontoEquilibrioDiario)}`, position: 'insideBottomRight', fontSize: 10, fill: 'hsl(var(--destructive))' }} 
+                      label={{ value: `Custos Fixos ${formatarMoeda(totalCustosFixos)}`, position: 'insideBottomRight', fontSize: 10, fill: 'hsl(var(--destructive))' }} 
                     />
                   )}
                   <Line 
@@ -523,7 +523,7 @@ export default function MetasCrescimento() {
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-5 h-0.5 rounded bg-destructive" style={{ borderTop: '2px dashed hsl(var(--destructive))' }} />
-                <span>Ponto de Equilíbrio — apenas custos fixos ({formatarMoeda(pontoEquilibrioDiario)})</span>
+                <span>Custos Fixos do Mês ({formatarMoeda(totalCustosFixos)})</span>
               </div>
               {metaDiariaIdeal > 0 && (
                 <div className="flex items-center gap-2">
@@ -536,10 +536,10 @@ export default function MetasCrescimento() {
             {/* Texto educativo */}
             <div className="p-3 bg-muted/30 rounded-lg text-xs text-muted-foreground space-y-1">
               <p className="font-medium text-foreground text-sm">🔍 Como interpretar o gráfico</p>
-              <p>• A <strong className="text-success">linha verde</strong> mostra o faturamento real de cada dia.</p>
-              <p>• A <strong className="text-warning">linha laranja</strong> representa os custos reais ocorridos em cada data (custos fixos e variáveis lançados no dia).</p>
-              <p>• A <strong className="text-destructive">linha vermelha tracejada</strong> indica o ponto de equilíbrio mensal, baseado no total de custos fixos.</p>
-              <p>• Em dias sem custos lançados, o lucro é maior. Custos concentrados no início do mês impactam mais fortemente aqueles dias, refletindo a realidade do caixa.</p>
+              <p>• A <strong className="text-success">linha verde</strong> mostra o faturamento diário.</p>
+              <p>• A <strong className="text-warning">linha laranja</strong> mostra os custos reais lançados em cada dia.</p>
+              <p>• A <strong className="text-destructive">linha vermelha tracejada</strong> representa o total de custos fixos do mês.</p>
+              <p>• O lucro ocorre quando o faturamento diário supera os custos do dia.</p>
             </div>
           </CardContent>
         </Card>
