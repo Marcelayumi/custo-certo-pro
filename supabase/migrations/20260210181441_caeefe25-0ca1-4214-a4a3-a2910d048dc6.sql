@@ -1,0 +1,1 @@
+ALTER TABLE public.custos_variaveis ADD COLUMN data_lancamento date NOT NULL DEFAULT CURRENT_DATE;

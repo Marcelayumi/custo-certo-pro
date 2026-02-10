@@ -50,6 +50,7 @@ export default function Custos() {
   const [dialogFixoAberto, setDialogFixoAberto] = useState(false);
   const [dialogVariavelAberto, setDialogVariavelAberto] = useState(false);
   const [novoVariavelPagamento, setNovoVariavelPagamento] = useState<string>('dinheiro');
+  const [novoVariavelData, setNovoVariavelData] = useState<Date>(new Date());
   const [fixosAbertos, setFixosAbertos] = useState(false);
   const [variaveisAbertos, setVariaveisAbertos] = useState(false);
   const [novoFixoNome, setNovoFixoNome] = useState('');
@@ -61,7 +62,7 @@ export default function Custos() {
   const custosVariaveisFiltrados = useMemo(() => {
     if (!filtroDataInicio || !filtroDataFim) return custosVariaveis;
     return custosVariaveis.filter(c => {
-      const dataCusto = parseISO(c.created_at);
+      const dataCusto = (c as any).data_lancamento ? parseISO((c as any).data_lancamento) : parseISO(c.created_at);
       return isWithinInterval(dataCusto, {
         start: startOfDay(filtroDataInicio),
         end: endOfDay(filtroDataFim),
@@ -118,9 +119,10 @@ export default function Custos() {
 
   const handleAdicionarVariavel = () => {
     if (!novoVariavelNome.trim()) return;
-    adicionarVariavel({ nome: novoVariavelNome, tipo: 'fixo', valor: 0, forma_pagamento: novoVariavelPagamento } as any);
+    adicionarVariavel({ nome: novoVariavelNome, tipo: 'fixo', valor: 0, forma_pagamento: novoVariavelPagamento, data_lancamento: format(novoVariavelData, 'yyyy-MM-dd') } as any);
     setNovoVariavelNome('');
     setNovoVariavelPagamento('dinheiro');
+    setNovoVariavelData(new Date());
     setDialogVariavelAberto(false);
   };
 
@@ -451,6 +453,21 @@ export default function Custos() {
               />
             </div>
             <div>
+              <Label className="input-label">Data da compra</Label>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" className={cn("w-full justify-start text-left font-normal", !novoVariavelData && "text-muted-foreground")}>
+                    <CalendarIcon size={14} className="mr-2" />
+                    {format(novoVariavelData, "dd/MM/yyyy")}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar mode="single" selected={novoVariavelData} onSelect={(d) => d && setNovoVariavelData(d)} initialFocus className="p-3 pointer-events-auto" locale={ptBR} />
+                </PopoverContent>
+              </Popover>
+              <p className="text-[11px] text-muted-foreground mt-1">Informe a data em que a compra foi realizada para manter os relatórios corretos.</p>
+            </div>
+            <div>
               <Label className="input-label">Forma de pagamento</Label>
               <div className="grid grid-cols-2 gap-2 mt-1">
                 {[
@@ -587,9 +604,16 @@ function CustoVariavelItem({ custo, onToggle, onUpdate, onUpdatePagamento, onRem
     <div className="p-3 bg-muted/30 rounded-lg space-y-2">
       <div className="flex items-center gap-3">
         <Switch checked={custo.ativo} onCheckedChange={onToggle} />
-        <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
-          {custo.nome}
-        </span>
+        <div className="flex-1">
+          <span className={`text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
+            {custo.nome}
+          </span>
+          {custo.data_lancamento && (
+            <span className="text-[10px] text-muted-foreground ml-2">
+              {format(parseISO(custo.data_lancamento), "dd/MM/yyyy")}
+            </span>
+          )}
+        </div>
         <InputMoeda value={valor} onChange={setValor} className="w-32 bg-background" disabled={!custo.ativo} />
         <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={onRemove}>
           <Trash2 size={16} />
