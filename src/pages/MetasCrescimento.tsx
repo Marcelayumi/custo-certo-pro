@@ -54,6 +54,8 @@ export default function MetasCrescimento() {
   const [detalharPagamento, setDetalharPagamento] = useState(true);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [lancamentosAbertos, setLancamentosAbertos] = useState(false);
+  const [filtroDataInicio, setFiltroDataInicio] = useState('');
+  const [filtroDataFim, setFiltroDataFim] = useState('');
   
   const [novoFaturamento, setNovoFaturamento] = useState({
     data: format(new Date(), 'yyyy-MM-dd'),
@@ -548,62 +550,99 @@ export default function MetasCrescimento() {
       {/* Relatórios foram movidos para o Dashboard */}
 
       {/* Lançamentos - Fechados por padrão */}
-      {faturamentos.length > 0 && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <FileText size={20} />
-                Lançamentos — {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
-              </CardTitle>
-              <div className="text-sm text-muted-foreground">
-                {diasLancados} dias lançados · Total {formatarMoeda(totalMes)}
+      {faturamentos.length > 0 && (() => {
+        const fatFiltrados = faturamentos.filter(f => {
+          if (filtroDataInicio && f.data < filtroDataInicio) return false;
+          if (filtroDataFim && f.data > filtroDataFim) return false;
+          return true;
+        });
+        const totalFiltrado = fatFiltrados.reduce((acc, f) => acc + Number(f.total), 0);
+        const temFiltro = filtroDataInicio || filtroDataFim;
+
+        return (
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <FileText size={20} />
+                  Lançamentos — {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
+                </CardTitle>
+                <div className="text-sm text-muted-foreground">
+                  {fatFiltrados.length} dias {temFiltro ? 'no período' : 'lançados'} · Total {formatarMoeda(totalFiltrado)}
+                </div>
               </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {!lancamentosAbertos ? (
-              <Button variant="outline" onClick={() => setLancamentosAbertos(true)} className="w-full">
-                <ChevronDown size={16} className="mr-2" />
-                Ver lançamentos do mês
-              </Button>
-            ) : (
-              <div className="space-y-3">
-                <Button variant="ghost" size="sm" onClick={() => setLancamentosAbertos(false)} className="mb-2">
-                  <ChevronUp size={16} className="mr-2" />
-                  Fechar lançamentos
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* Filtro por período */}
+              <div className="flex flex-wrap items-end gap-3 p-3 bg-muted/30 rounded-lg">
+                <div>
+                  <Label className="input-label text-xs">Data início</Label>
+                  <Input
+                    type="date"
+                    value={filtroDataInicio}
+                    onChange={(e) => setFiltroDataInicio(e.target.value)}
+                    className="bg-background h-9 w-40"
+                  />
+                </div>
+                <div>
+                  <Label className="input-label text-xs">Data fim</Label>
+                  <Input
+                    type="date"
+                    value={filtroDataFim}
+                    onChange={(e) => setFiltroDataFim(e.target.value)}
+                    className="bg-background h-9 w-40"
+                  />
+                </div>
+                {temFiltro && (
+                  <Button variant="ghost" size="sm" onClick={() => { setFiltroDataInicio(''); setFiltroDataFim(''); }}>
+                    Limpar filtro
+                  </Button>
+                )}
+              </div>
+
+              {!lancamentosAbertos ? (
+                <Button variant="outline" onClick={() => setLancamentosAbertos(true)} className="w-full">
+                  <ChevronDown size={16} className="mr-2" />
+                  Ver lançamentos {temFiltro ? 'do período' : 'do mês'}
                 </Button>
-                {faturamentos.slice().reverse().map((fat) => (
-                  <div key={fat.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
-                    <div className="flex-1">
-                      <p className="font-medium">
-                        {format(new Date(fat.data + 'T12:00:00'), 'dd/MM/yyyy', { locale: ptBR })}
-                      </p>
-                      {(fat.credito || fat.debito || fat.dinheiro || fat.pix) && (
-                        <p className="text-xs text-muted-foreground">
-                          {fat.credito ? `Crédito: ${formatarMoeda(Number(fat.credito))}` : ''} 
-                          {fat.debito ? ` | Débito: ${formatarMoeda(Number(fat.debito))}` : ''}
-                          {fat.pix ? ` | PIX: ${formatarMoeda(Number(fat.pix))}` : ''}
-                          {fat.dinheiro ? ` | Dinheiro: ${formatarMoeda(Number(fat.dinheiro))}` : ''}
+              ) : (
+                <div className="space-y-3">
+                  <Button variant="ghost" size="sm" onClick={() => setLancamentosAbertos(false)} className="mb-2">
+                    <ChevronUp size={16} className="mr-2" />
+                    Fechar lançamentos
+                  </Button>
+                  {fatFiltrados.slice().reverse().map((fat) => (
+                    <div key={fat.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
+                      <div className="flex-1">
+                        <p className="font-medium">
+                          {format(new Date(fat.data + 'T12:00:00'), 'dd/MM/yyyy', { locale: ptBR })}
                         </p>
-                      )}
+                        {(fat.credito || fat.debito || fat.dinheiro || fat.pix) && (
+                          <p className="text-xs text-muted-foreground">
+                            {fat.credito ? `Crédito: ${formatarMoeda(Number(fat.credito))}` : ''} 
+                            {fat.debito ? ` | Débito: ${formatarMoeda(Number(fat.debito))}` : ''}
+                            {fat.pix ? ` | PIX: ${formatarMoeda(Number(fat.pix))}` : ''}
+                            {fat.dinheiro ? ` | Dinheiro: ${formatarMoeda(Number(fat.dinheiro))}` : ''}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-success">{formatarMoeda(Number(fat.total))}</span>
+                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleEditarFaturamento(fat)}>
+                          <Pencil size={14} />
+                        </Button>
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => remover(fat.id)}>
+                          <Trash2 size={14} />
+                        </Button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-success">{formatarMoeda(Number(fat.total))}</span>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleEditarFaturamento(fat)}>
-                        <Pencil size={14} />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => remover(fat.id)}>
-                        <Trash2 size={14} />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })()}
     </div>
   );
 }
