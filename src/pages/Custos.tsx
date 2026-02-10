@@ -302,6 +302,9 @@ export default function Custos() {
               <CardDescription>
                 Custos variáveis são gastos que aumentam conforme a produção ou venda, como ingredientes e embalagens.
               </CardDescription>
+              <p className="text-sm font-semibold text-warning mt-1">
+                Total gasto: {formatarMoeda(custosVariaveis.reduce((acc, c) => acc + Number(c.valor), 0))}
+              </p>
             </div>
             <Button variant="outline" size="sm" onClick={() => setDialogVariavelAberto(true)}>
               <Plus size={16} className="mr-2" />
