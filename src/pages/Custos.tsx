@@ -50,6 +50,7 @@ export default function Custos() {
   const [dialogFixoAberto, setDialogFixoAberto] = useState(false);
   const [dialogVariavelAberto, setDialogVariavelAberto] = useState(false);
   const [novoVariavelPagamento, setNovoVariavelPagamento] = useState<string>('dinheiro');
+  const [novoVariavelValor, setNovoVariavelValor] = useState<number>(0);
   const [novoVariavelData, setNovoVariavelData] = useState<Date>(new Date());
   const [fixosAbertos, setFixosAbertos] = useState(false);
   const [variaveisAbertos, setVariaveisAbertos] = useState(false);
@@ -119,8 +120,9 @@ export default function Custos() {
 
   const handleAdicionarVariavel = () => {
     if (!novoVariavelNome.trim()) return;
-    adicionarVariavel({ nome: novoVariavelNome, tipo: 'fixo', valor: 0, forma_pagamento: novoVariavelPagamento, data_lancamento: format(novoVariavelData, 'yyyy-MM-dd') } as any);
+    adicionarVariavel({ nome: novoVariavelNome, tipo: 'fixo', valor: novoVariavelValor, forma_pagamento: novoVariavelPagamento, data_lancamento: format(novoVariavelData, 'yyyy-MM-dd') } as any);
     setNovoVariavelNome('');
+    setNovoVariavelValor(0);
     setNovoVariavelPagamento('dinheiro');
     setNovoVariavelData(new Date());
     setDialogVariavelAberto(false);
@@ -488,6 +490,10 @@ export default function Custos() {
                 ))}
               </div>
             </div>
+            <div>
+              <Label className="input-label">Valor</Label>
+              <InputMoeda value={novoVariavelValor} onChange={setNovoVariavelValor} className="bg-background" />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogVariavelAberto(false)}>Cancelar</Button>
@@ -615,7 +621,7 @@ function CustoVariavelItem({ custo, onUpdate, onUpdatePagamento, onUpdateData, o
             • {FORMAS_PAGAMENTO.find(f => f.value === formaPagamento)?.label || 'Dinheiro'}
           </span>
         </div>
-        <InputMoeda value={valor} onChange={setValor} className="w-32 bg-background" />
+        <span className="text-sm font-medium whitespace-nowrap">{formatarMoeda(Number(custo.valor))}</span>
         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditando(!editando)}>
           {editando ? <ChevronUp size={16} /> : <Pencil size={16} />}
         </Button>
@@ -625,6 +631,10 @@ function CustoVariavelItem({ custo, onUpdate, onUpdatePagamento, onUpdateData, o
       </div>
       {editando && (
         <div className="pl-0 space-y-3 pt-2 border-t border-border/50">
+          <div>
+            <span className="text-xs text-muted-foreground">Valor:</span>
+            <InputMoeda value={valor} onChange={setValor} className="w-40 bg-background mt-1" />
+          </div>
           <div>
             <span className="text-xs text-muted-foreground">Forma de pagamento:</span>
             <div className="flex items-center gap-2 mt-1">
