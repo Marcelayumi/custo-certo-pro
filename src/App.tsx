@@ -11,6 +11,7 @@ import FichaTecnica from "@/pages/FichaTecnica";
 import Precificacao from "@/pages/Precificacao";
 import Custos from "@/pages/Custos";
 import MetasCrescimento from "@/pages/MetasCrescimento";
+import Relatorios from "@/pages/Relatorios";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -30,6 +31,7 @@ const App = () => (
             <Route path="/custos" element={<Custos />} />
             <Route path="/precificacao" element={<Precificacao />} />
             <Route path="/metas" element={<MetasCrescimento />} />
+            <Route path="/relatorios" element={<Relatorios />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>

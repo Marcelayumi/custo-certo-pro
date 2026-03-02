@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Target, TrendingUp, Calendar, DollarSign, CreditCard, Banknote, ChevronDown, ChevronUp, Save, Plus, Trash2, Zap, Clock, Pencil, Smartphone, FileText, BarChart3 } from 'lucide-react';
+import { MonthSelector } from '@/components/ui/MonthSelector';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { useFaturamento } from '@/hooks/useFaturamento';
 import { useConfiguracoes, useCustosFixos, useCustosVariaveis } from '@/hooks/useCustos';
@@ -18,6 +19,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
 export default function MetasCrescimento() {
+  const [mesReferencia, setMesReferencia] = useState(new Date());
   const { 
     config, 
     isLoading: loadingConfig, 
@@ -47,7 +49,7 @@ export default function MetasCrescimento() {
     mediaDiaria, 
     projecaoMensal,
     diasRestantes,
-  } = useFaturamento();
+  } = useFaturamento(mesReferencia);
 
   const [metaInput, setMetaInput] = useState<number>(0);
   const [diasFuncInput, setDiasFuncInput] = useState<number>(26);
@@ -211,7 +213,10 @@ export default function MetasCrescimento() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <h1 className="page-header">Metas & Crescimento</h1>
+      <div className="flex items-center justify-between flex-wrap gap-4">
+        <h1 className="page-header">Metas & Crescimento</h1>
+        <MonthSelector mesReferencia={mesReferencia} onChange={setMesReferencia} />
+      </div>
 
       {/* Meta de Faturamento */}
       <Card className="bg-gradient-to-br from-primary/20 to-primary/5 border-primary/30">
@@ -452,7 +457,7 @@ export default function MetasCrescimento() {
           <CardHeader>
             <CardTitle className="text-lg">Faturamento Diário x Custos (Ponto de Equilíbrio)</CardTitle>
             <CardDescription>
-              {format(new Date(), 'MMMM yyyy', { locale: ptBR })} — Comparação entre receita e custos diários
+              {format(mesReferencia, 'MMMM yyyy', { locale: ptBR })} — Comparação entre receita e custos diários
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -565,7 +570,7 @@ export default function MetasCrescimento() {
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <CardTitle className="text-lg flex items-center gap-2">
                   <FileText size={20} />
-                  Lançamentos — {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
+                  Lançamentos — {format(mesReferencia, 'MMMM yyyy', { locale: ptBR })}
                 </CardTitle>
                 <div className="text-sm text-muted-foreground">
                   {fatFiltrados.length} dias {temFiltro ? 'no período' : 'lançados'} · Total {formatarMoeda(totalFiltrado)}

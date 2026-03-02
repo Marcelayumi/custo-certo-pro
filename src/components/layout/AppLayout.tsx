@@ -10,7 +10,8 @@ import {
   X,
   ChefHat,
   Settings,
-  Target
+  Target,
+  BarChart3
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -22,6 +23,7 @@ const menuItems = [
   { to: '/custos', icon: Settings, label: 'Custos Fixos e Variáveis' },
   { to: '/precificacao', icon: Calculator, label: 'Precificar Produto' },
   { to: '/metas', icon: Target, label: 'Metas & Crescimento' },
+  { to: '/relatorios', icon: BarChart3, label: 'Relatórios Mensais' },
 ];
 
 export function AppLayout() {
