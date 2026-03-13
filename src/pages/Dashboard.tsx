@@ -4,6 +4,7 @@ import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
 import { useFaturamento } from '@/hooks/useFaturamento';
+import { useCustosVariaveisMes } from '@/hooks/useCustosVariaveisMes';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
