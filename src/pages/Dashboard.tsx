@@ -146,7 +146,7 @@ export default function Dashboard() {
     return { faturamento: faturamentoTotal, custosFixos: custoFixoMensal, custosVariaveis: custoVariavelMensal, resultado, margem, ticketMedio, diasLancados, totalCredito, totalDebito, totalPix, totalDinheiro };
   }, [faturamentos, totalMes, totalCustosFixos, totalCustosVariaveis, diasLancados]);
 
-  const isLoading = loadingProdutos || loadingFichas || loadingCustos || loadingCustosVar || loadingFaturamento;
+  const isLoading = loadingProdutos || loadingFichas || loadingCustos || loadingCustosVar || loadingFaturamento || loadingCustosVarMes;
 
   if (isLoading) {
     return (
