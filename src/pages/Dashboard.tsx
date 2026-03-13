@@ -4,6 +4,7 @@ import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
 import { useFaturamento } from '@/hooks/useFaturamento';
+import { useCustosVariaveisMes } from '@/hooks/useCustosVariaveisMes';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
@@ -44,6 +45,7 @@ export default function Dashboard() {
     totalMes,
     diasLancados,
   } = useFaturamento();
+  const { custosVariaveisMes, totalCustosVariaveisMes, porPagamento: custosVarMesPorPagamento, isLoading: loadingCustosVarMes } = useCustosVariaveisMes();
   
   const [dialogAberto, setDialogAberto] = useState<DialogType>(null);
 
@@ -124,23 +126,9 @@ export default function Dashboard() {
     [produtosAnalisados]
   );
 
-  // Total custos variáveis
-  const totalCustosVariaveis = useMemo(() => {
-    return custosVariaveis
-      .filter(c => c.ativo)
-      .reduce((acc, c) => acc + Number(c.valor), 0);
-  }, [custosVariaveis]);
-
-  // Custos variáveis por forma de pagamento
-  const custosVarPorPagamento = useMemo(() => {
-    const ativos = custosVariaveis.filter(c => c.ativo);
-    return {
-      credito: ativos.filter(c => (c as any).forma_pagamento === 'credito').reduce((acc, c) => acc + Number(c.valor), 0),
-      debito: ativos.filter(c => (c as any).forma_pagamento === 'debito').reduce((acc, c) => acc + Number(c.valor), 0),
-      pix: ativos.filter(c => (c as any).forma_pagamento === 'pix').reduce((acc, c) => acc + Number(c.valor), 0),
-      dinheiro: ativos.filter(c => (c as any).forma_pagamento === 'dinheiro').reduce((acc, c) => acc + Number(c.valor), 0),
-    };
-  }, [custosVariaveis]);
+  // Custos variáveis do mês atual (usando hook filtrado)
+  const totalCustosVariaveis = totalCustosVariaveisMes;
+  const custosVarPorPagamento = custosVarMesPorPagamento;
 
   // Relatório mensal
   const relatorio = useMemo(() => {
@@ -158,7 +146,7 @@ export default function Dashboard() {
     return { faturamento: faturamentoTotal, custosFixos: custoFixoMensal, custosVariaveis: custoVariavelMensal, resultado, margem, ticketMedio, diasLancados, totalCredito, totalDebito, totalPix, totalDinheiro };
   }, [faturamentos, totalMes, totalCustosFixos, totalCustosVariaveis, diasLancados]);
 
-  const isLoading = loadingProdutos || loadingFichas || loadingCustos || loadingCustosVar || loadingFaturamento;
+  const isLoading = loadingProdutos || loadingFichas || loadingCustos || loadingCustosVar || loadingFaturamento || loadingCustosVarMes;
 
   if (isLoading) {
     return (
