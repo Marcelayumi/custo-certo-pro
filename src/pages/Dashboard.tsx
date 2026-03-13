@@ -45,6 +45,7 @@ export default function Dashboard() {
     totalMes,
     diasLancados,
   } = useFaturamento();
+  const { custosVariaveisMes, totalCustosVariaveisMes, porPagamento: custosVarMesPorPagamento, isLoading: loadingCustosVarMes } = useCustosVariaveisMes();
   
   const [dialogAberto, setDialogAberto] = useState<DialogType>(null);
 
