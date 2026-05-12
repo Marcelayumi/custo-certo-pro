@@ -41,11 +41,11 @@ export function useIngredientes() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
-      toast.success('Ingrediente adicionado com sucesso!');
+      toast.success('Salvo com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao adicionar ingrediente:', error);
-      toast.error('Erro ao adicionar ingrediente');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -72,11 +72,11 @@ export function useIngredientes() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
       queryClient.invalidateQueries({ queryKey: ['fichas-tecnicas'] });
-      toast.success('Ingrediente atualizado com sucesso!');
+      toast.success('Alterações atualizadas');
     },
     onError: (error) => {
       console.error('Erro ao atualizar ingrediente:', error);
-      toast.error('Erro ao atualizar ingrediente');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -91,11 +91,11 @@ export function useIngredientes() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
-      toast.success('Ingrediente removido com sucesso!');
+      toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao remover ingrediente:', error);
-      toast.error('Este ingrediente está sendo usado em alguma ficha técnica');
+      toast.error('Não foi possível excluir. Este item está sendo usado em alguma ficha técnica.');
     },
   });
 

@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Carrot, Save, X, Search } from 'lucide-react';
+import { Plus, Pencil, Trash2, Carrot, Save, X, Search, ChevronDown, ChevronUp } from 'lucide-react';
 import { useIngredientes } from '@/hooks/useIngredientes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda, formatarCustoUnitario, getUnidadeLabel, getUnidadeAbreviada } from '@/lib/formatters';
+import { formatarMoeda, formatarCustoUnitario, getUnidadeLabel, getUnidadeAbreviada, formatarNomeExibicao } from '@/lib/formatters';
 import type { Ingrediente, UnidadeBase } from '@/types';
 import {
   Dialog,
@@ -123,7 +123,11 @@ export default function Ingredientes() {
     ? form.custo_embalagem / form.quantidade_embalagem 
     : 0;
 
-  const nomeExibicao = (nome: string) => nome.replace('[EMB] ', '');
+  const nomeExibicao = (nome: string) => {
+    if (!nome || !nome.trim()) return '';
+    if (nome.startsWith('[EMB] ')) return '[EMB] ' + formatarNomeExibicao(nome.replace('[EMB] ', ''));
+    return formatarNomeExibicao(nome);
+  };
 
   const renderCard = (ingrediente: Ingrediente) => {
     const isExpandido = expandidoId === ingrediente.id;
@@ -134,8 +138,13 @@ export default function Ingredientes() {
         onClick={() => setExpandidoId(isExpandido ? null : ingrediente.id)}
       >
         <CardContent className="pt-4 pb-3">
-          <div className="flex items-center justify-between">
-            <span className="font-medium truncate">{nomeExibicao(ingrediente.nome)}</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-medium truncate">{nomeExibicao(ingrediente.nome)}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {getUnidadeAbreviada(ingrediente.unidade_base)} • {formatarCustoUnitario(Number(ingrediente.custo_unitario))}
+              </p>
+            </div>
             <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
               <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => abrirDialogEditar(ingrediente)}>
                 <Pencil size={16} />
@@ -143,26 +152,39 @@ export default function Ingredientes() {
               <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setIngredienteExcluir(ingrediente)}>
                 <Trash2 size={16} />
               </Button>
+              <button
+                type="button"
+                className="h-8 w-8 flex items-center justify-center rounded-md text-muted-foreground hover:bg-muted transition-colors"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setExpandidoId(isExpandido ? null : ingrediente.id);
+                }}
+                aria-label={isExpandido ? 'Recolher detalhes' : 'Expandir detalhes'}
+              >
+                {isExpandido ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </button>
             </div>
           </div>
-          
+
           {isExpandido && (
             <div className="space-y-2 pt-3 mt-3 border-t border-border animate-fade-in text-sm">
-              <div className="flex justify-between">
+              <div className="flex justify-between items-center">
                 <span className="text-muted-foreground">Custo por {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
-                <span className="font-bold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
+                <span className="font-semibold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Unidade Base</span>
-                <span>{getUnidadeLabel(ingrediente.unidade_base)}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Unidade base</span>
+                <span className="font-medium">{getUnidadeLabel(ingrediente.unidade_base)}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Custo da Embalagem</span>
-                <span>{formatarMoeda(Number(ingrediente.custo_embalagem))}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Custo da embalagem/pacote</span>
+                <span className="font-medium">{formatarMoeda(Number(ingrediente.custo_embalagem))}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Quantidade</span>
-                <span>{ingrediente.quantidade_embalagem} {getUnidadeAbreviada(ingrediente.unidade_base)}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Quantidade por embalagem</span>
+                <span className="font-medium">
+                  {ingrediente.quantidade_embalagem} {getUnidadeAbreviada(ingrediente.unidade_base)}
+                </span>
               </div>
             </div>
           )}
@@ -196,10 +218,10 @@ export default function Ingredientes() {
       {ingredientes.length === 0 ? (
         <EmptyState
           icon={Carrot}
-          titulo="Nenhum ingrediente cadastrado"
-          descricao="Cadastre os ingredientes e embalagens que você usa nas suas receitas para calcular os custos."
+          titulo="Nenhum ingrediente cadastrado ainda"
+          descricao="Cadastre seu primeiro ingrediente para começar. Depois você poderá usá-los nas fichas técnicas."
           acao={{
-            label: 'Adicionar Ingrediente',
+            label: 'Cadastrar primeiro ingrediente',
             onClick: () => abrirDialogNovo('ingrediente'),
           }}
         />
@@ -209,7 +231,7 @@ export default function Ingredientes() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" size={18} />
             <Input
-              placeholder="Buscar pelo nome..."
+              placeholder={abaAtiva === 'embalagens' ? 'Buscar embalagem...' : 'Buscar ingrediente...'}
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
               className="pl-10 bg-background"
@@ -236,9 +258,16 @@ export default function Ingredientes() {
             
             <TabsContent value="ingredientes">
               {listaIngredientes.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
+                <div className="text-center py-8 text-muted-foreground space-y-2">
                   <Search size={32} className="mx-auto mb-2 opacity-50" />
-                  <p>{busca ? `Nenhum ingrediente encontrado para "${busca}"` : 'Nenhum ingrediente cadastrado'}</p>
+                  <p className="font-medium">
+                    {busca ? 'Nenhum ingrediente encontrado' : 'Nenhum ingrediente cadastrado'}
+                  </p>
+                  <p className="text-xs">
+                    {busca
+                      ? `Tente outro termo ou limpe o campo de busca.`
+                      : 'Cadastre seu primeiro ingrediente para começar a montar as fichas técnicas.'}
+                  </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -249,12 +278,26 @@ export default function Ingredientes() {
             
             <TabsContent value="embalagens">
               {listaEmbalagens.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  <p>{busca ? `Nenhuma embalagem encontrada para "${busca}"` : 'Nenhuma embalagem cadastrada'}</p>
-                  <Button variant="outline" size="sm" className="mt-2" onClick={() => abrirDialogNovo('embalagem')}>
-                    <Plus size={16} className="mr-2" />
-                    Cadastrar embalagem
-                  </Button>
+                <div className="text-center py-8 text-muted-foreground space-y-2">
+                  <p className="font-medium">
+                    {busca ? 'Nenhuma embalagem encontrada' : 'Nenhuma embalagem cadastrada'}
+                  </p>
+                  <p className="text-xs">
+                    {busca
+                      ? `Tente outro termo ou limpe o campo de busca.`
+                      : 'Cadastre suas embalagens para incluir o custo correto nas fichas técnicas.'}
+                  </p>
+                  {!busca && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => abrirDialogNovo('embalagem')}
+                    >
+                      <Plus size={16} className="mr-2" />
+                      Cadastrar embalagem
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

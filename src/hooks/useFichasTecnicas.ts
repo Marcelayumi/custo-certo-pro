@@ -29,7 +29,7 @@ export function useFichasTecnicas() {
       
       if (error) throw error;
       return data as (FichaTecnica & { 
-        produtos: { id: string; nome: string; tipo: string; rendimento: number };
+        produtos: { id: string; nome: string; tipo: string; rendimento: number; tempo_producao?: number | null };
         itens_ficha_tecnica: Array<ItemFichaTecnica & { ingredientes: Ingrediente }>;
       })[];
     },
@@ -44,11 +44,14 @@ export function useFichasTecnicas() {
       produto_id,
       itens,
       custo_embalagem,
+      tempo_producao = 0,
     }: {
       produto_id: string;
       itens: ItemFichaInput[];
       custo_embalagem: number;
+      tempo_producao?: number;
     }) => {
+      const tempoProducaoMinutos = Math.max(0, Math.floor(Number(tempo_producao) || 0));
       // Buscar ingredientes para calcular custos
       const { data: ingredientes } = await supabase
         .from('ingredientes')
@@ -78,7 +81,7 @@ export function useFichasTecnicas() {
       let fichaId: string;
 
       if (fichaExistente) {
-        // Atualizar ficha existente
+        // Atualizar ficha existente (tempo de produção fica na tabela produtos)
         const { error: updateError } = await supabase
           .from('fichas_tecnicas')
           .update({ custo_embalagem, custo_total: custoTotal })
@@ -93,7 +96,7 @@ export function useFichasTecnicas() {
           .delete()
           .eq('ficha_tecnica_id', fichaId);
       } else {
-        // Criar nova ficha
+        // Criar nova ficha (tempo de produção fica na tabela produtos)
         const { data: novaFicha, error: insertError } = await supabase
           .from('fichas_tecnicas')
           .insert({ produto_id, custo_embalagem, custo_total: custoTotal })
@@ -103,6 +106,14 @@ export function useFichasTecnicas() {
         if (insertError) throw insertError;
         fichaId = novaFicha.id;
       }
+
+      // Persistir tempo de produção no produto (coluna já existe em produtos)
+      const { error: updateProdutoError } = await supabase
+        .from('produtos')
+        .update({ tempo_producao: tempoProducaoMinutos })
+        .eq('id', produto_id);
+
+      if (updateProdutoError) throw updateProdutoError;
 
       // Inserir novos itens
       if (itensComCusto.length > 0) {
@@ -123,11 +134,11 @@ export function useFichasTecnicas() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fichas-tecnicas'] });
       queryClient.invalidateQueries({ queryKey: ['produtos'] });
-      toast.success('Ficha técnica salva com sucesso!');
+      toast.success('Salvo com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao salvar ficha técnica:', error);
-      toast.error('Erro ao salvar ficha técnica');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -143,11 +154,11 @@ export function useFichasTecnicas() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fichas-tecnicas'] });
       queryClient.invalidateQueries({ queryKey: ['produtos'] });
-      toast.success('Ficha técnica removida!');
+      toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao remover ficha técnica:', error);
-      toast.error('Erro ao remover ficha técnica');
+      toast.error('Não foi possível excluir. Tente novamente.');
     },
   });
 

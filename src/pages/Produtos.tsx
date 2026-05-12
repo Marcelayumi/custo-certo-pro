@@ -2,13 +2,14 @@ import { useState, useMemo } from 'react';
 import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle, Search, ShoppingBag, ChefHat, FileText } from 'lucide-react';
 import { useProdutos, useProdutosTaxas } from '@/hooks/useProdutos';
 import { useCustosVariaveis } from '@/hooks/useCustos';
+import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda, getTipoProdutoLabel } from '@/lib/formatters';
+import { formatarMoeda, getTipoProdutoLabel, formatarNomeExibicao } from '@/lib/formatters';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -61,7 +62,8 @@ export default function Produtos() {
   const { produtos, isLoading, adicionar, atualizar, remover, adicionando, atualizando } = useProdutos();
   const { custosVariaveis } = useCustosVariaveis();
   const { sincronizarTaxas } = useProdutosTaxas();
-  
+  const { fichas } = useFichasTecnicas();
+
   const [dialogAberto, setDialogAberto] = useState(false);
   const [produtoEditando, setProdutoEditando] = useState<typeof produtos[0] | null>(null);
   const [produtoExcluir, setProdutoExcluir] = useState<typeof produtos[0] | null>(null);
@@ -150,29 +152,50 @@ export default function Produtos() {
   };
 
   const renderProdutoCard = (produto: typeof produtos[0]) => {
-    const fichaTecnica = produto.fichas_tecnicas?.[0];
-    const temFicha = !!fichaTecnica;
-    const precisaFicha = produto.tipo !== 'revenda';
-    const isProduzido = produto.tipo !== 'revenda';
+    const isProduzido = produto.tipo === 'unitario' || produto.tipo === 'receita';
+    const temFicha = isProduzido ? fichas.some((f) => f.produto_id === produto.id) : false;
+    const precisaFicha = isProduzido;
     
     return (
       <Card 
         key={produto.id} 
-        className="animate-fade-in cursor-pointer transition-all hover:shadow-md hover:border-primary/50"
+        className={`animate-fade-in cursor-pointer transition-all hover:shadow-md hover:border-primary/50 ${
+          precisaFicha && !temFicha ? 'border-dashed border-warning/60' : ''
+        }`}
         onClick={() => abrirDialogEditar(produto)}
       >
         <CardContent className="pt-4 pb-3">
-          <div className="flex items-center justify-between">
-            <div className="truncate flex items-center gap-2">
-              <span className="font-medium">{produto.nome}</span>
-              <Badge 
-                variant="outline" 
-                className={`text-xs font-normal ${isProduzido ? 'bg-success/10 text-success border-success/30' : 'bg-primary/10 text-primary border-primary/30'}`}
-              >
-                {isProduzido ? 'Produzido' : 'Revenda'}
-              </Badge>
+          <div className="flex items-center justify-between gap-2">
+            <div className="truncate flex flex-col gap-0.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-medium truncate">{formatarNomeExibicao(produto.nome)}</span>
+                <Badge 
+                  variant="outline" 
+                  className={`text-xs font-normal whitespace-nowrap ${
+                    isProduzido ? 'bg-success/10 text-success border-success/30' : 'bg-primary/10 text-primary border-primary/30'
+                  }`}
+                >
+                  {isProduzido ? 'Produzido' : 'Revenda'}
+                </Badge>
+                {isProduzido && temFicha && (
+                  <Badge variant="secondary" className="text-[10px] font-normal whitespace-nowrap">
+                    Ficha criada
+                  </Badge>
+                )}
+                {isProduzido && !temFicha && (
+                  <Badge variant="outline" className="text-[10px] font-normal text-warning border-warning/60 whitespace-nowrap">
+                    Ficha pendente
+                  </Badge>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <span>Preço: {formatarMoeda(Number(produto.preco_venda))}</span>
+                {(produto as any).categoria && produto.tipo !== 'revenda' && (
+                  <span>• {(produto as any).categoria === 'doce' ? 'Doce' : 'Salgado'}</span>
+                )}
+              </div>
             </div>
-            <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+            <div className="flex gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
               <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => abrirDialogEditar(produto)}>
                 <Pencil size={16} />
               </Button>
@@ -181,7 +204,7 @@ export default function Produtos() {
               </Button>
             </div>
           </div>
-          {/* Atalho ficha técnica - só mostra "Criar" quando falta */}
+          {/* Atalho ficha técnica - só mostra "Criar" quando falta para produtos produzidos */}
           {precisaFicha && !temFicha && (
             <div className="pt-3 mt-3 border-t border-border" onClick={(e) => e.stopPropagation()}>
               <Button
@@ -229,10 +252,10 @@ export default function Produtos() {
       {produtos.length === 0 ? (
         <EmptyState
           icon={Package}
-          titulo="Nenhum produto cadastrado"
-          descricao="Cadastre os produtos que você vende para calcular custos e lucros."
+          titulo="Nenhum produto cadastrado ainda"
+          descricao="Cadastre os produtos que você vende para começar a calcular custos, precificar e acompanhar suas metas."
           acao={{
-            label: 'Adicionar Produto',
+            label: 'Cadastrar primeiro produto',
             onClick: abrirDialogNovo,
           }}
         />
@@ -251,7 +274,7 @@ export default function Produtos() {
           {produtosProduzidos.length === 0 && produtosRevenda.length === 0 && busca && (
             <div className="text-center py-8 text-muted-foreground">
               <Search size={32} className="mx-auto mb-2 opacity-50" />
-              <p>Nenhum produto encontrado para "{busca}"</p>
+              <p>Nenhum produto encontrado para &quot;{busca}&quot;. Tente outro termo.</p>
             </div>
           )}
 
@@ -313,21 +336,27 @@ export default function Produtos() {
                   <RadioGroupItem value="unitario" id="unitario" />
                   <div className="flex-1">
                     <Label htmlFor="unitario" className="cursor-pointer font-medium">Produzido unitário</Label>
-                    <p className="text-xs text-muted-foreground">1 ficha técnica = 1 unidade vendida</p>
+                    <p className="text-xs text-muted-foreground">
+                      Ideal para produtos vendidos por unidade (ex: potes, fatias). 1 ficha técnica = 1 unidade vendida.
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background">
                   <RadioGroupItem value="receita" id="receita" />
                   <div className="flex-1">
                     <Label htmlFor="receita" className="cursor-pointer font-medium">Produzido por receita (lote)</Label>
-                    <p className="text-xs text-muted-foreground">1 ficha técnica = várias unidades</p>
+                    <p className="text-xs text-muted-foreground">
+                      Para receitas que rendem várias unidades (ex: bolo inteiro que vira fatias). 1 ficha técnica = várias unidades.
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background">
                   <RadioGroupItem value="revenda" id="revenda" />
                   <div className="flex-1">
                     <Label htmlFor="revenda" className="cursor-pointer font-medium">Comprado para revenda</Label>
-                    <p className="text-xs text-muted-foreground">Sem ficha técnica, custo direto</p>
+                    <p className="text-xs text-muted-foreground">
+                      Produtos prontos que você apenas revende (ex: bebidas, salgados prontos). Sem ficha técnica, usa só o custo de compra.
+                    </p>
                   </div>
                 </div>
               </RadioGroup>
@@ -341,13 +370,16 @@ export default function Produtos() {
                   onValueChange={(value: string) => setForm({ ...form, categoria: value as CategoriaProduto })}
                 >
                   <SelectTrigger className="bg-background">
-                    <SelectValue placeholder="Selecione a categoria" />
+                    <SelectValue placeholder="Ajuda a separar relatórios entre doce e salgado" />
                   </SelectTrigger>
                   <SelectContent className="bg-popover border shadow-lg">
                     <SelectItem value="doce">🍰 Doce</SelectItem>
                     <SelectItem value="salgado">🧀 Salgado</SelectItem>
                   </SelectContent>
                 </Select>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Usado apenas para produtos produzidos. Produtos de revenda não precisam de categoria aqui.
+                </p>
               </div>
             )}
 
@@ -356,7 +388,7 @@ export default function Produtos() {
                 <Label className="input-label">Quantas unidades essa receita rende?</Label>
                 <Input
                   type="number"
-                  placeholder="Ex: 10"
+                  placeholder="Ex: 10 (um bolo que vira 10 fatias)"
                   value={form.rendimento || ''}
                   onChange={(e) => setForm({ ...form, rendimento: Number(e.target.value) || 1 })}
                   className="bg-background"
@@ -373,6 +405,9 @@ export default function Produtos() {
                   onChange={(valor) => setForm({ ...form, custo_compra: valor })}
                   className="bg-background"
                 />
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Informe quanto você paga em cada unidade vendida (ex: 1 lata, 1 garrafa).
+                </p>
               </div>
             )}
 
@@ -423,7 +458,7 @@ export default function Produtos() {
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir produto?</AlertDialogTitle>
             <AlertDialogDescription>
-              Tem certeza que deseja excluir "{produtoExcluir?.nome}"? 
+              Tem certeza que deseja excluir "{produtoExcluir ? formatarNomeExibicao(produtoExcluir.nome) : ''}"? 
               Esta ação não pode ser desfeita e também removerá a ficha técnica associada.
             </AlertDialogDescription>
           </AlertDialogHeader>

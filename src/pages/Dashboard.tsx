@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent, Info, Pencil, BarChart3 } from 'lucide-react';
+import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent, Info, Pencil, BarChart3, ChevronDown, ChevronUp } from 'lucide-react';
 import { useProdutos } from '@/hooks/useProdutos';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
-import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
-import { useFaturamento } from '@/hooks/useFaturamento';
+import { useCustosFixos, useConfiguracoes } from '@/hooks/useCustos';
+import { useRelatorioTodosMeses, type RelatorioMensalItem } from '@/hooks/useRelatorioTodosMeses';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
@@ -31,21 +32,107 @@ interface ProdutoAnalisado {
 
 type DialogType = 'produtos' | 'risco' | null;
 
+function DetalheRelatorioMensal({ r }: { r: RelatorioMensalItem }) {
+  return (
+    <>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <div className="p-4 bg-success/10 rounded-lg">
+          <p className="text-xs text-muted-foreground">Faturamento Total</p>
+          <p className="text-xl font-bold text-success">{formatarMoeda(r.faturamento)}</p>
+        </div>
+        <div className="p-4 bg-destructive/10 rounded-lg">
+          <p className="text-xs text-muted-foreground">Custos Fixos Totais</p>
+          <p className="text-xl font-bold text-destructive">{formatarMoeda(r.custosFixos)}</p>
+        </div>
+        <div className="p-4 bg-warning/10 rounded-lg">
+          <p className="text-xs text-muted-foreground">Custos Variáveis Totais</p>
+          <p className="text-xl font-bold text-warning">{formatarMoeda(r.custosVariaveis)}</p>
+        </div>
+        <div className={`p-4 rounded-lg ${r.resultado >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
+          <p className="text-xs text-muted-foreground">{r.resultado >= 0 ? 'Lucro do Período' : 'Prejuízo do Período'}</p>
+          <p className={`text-xl font-bold ${r.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
+            {formatarMoeda(r.resultado)}
+          </p>
+        </div>
+      </div>
+      <div className="border-t pt-4 mb-4">
+        <p className="text-sm font-medium mb-2">💳 Custos Variáveis por Forma de Pagamento</p>
+        <p className="text-xs text-muted-foreground mb-3">
+          Custos variáveis do mês, agrupados por forma de pagamento.
+        </p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="p-3 bg-muted/50 rounded-lg">
+            <p className="text-xs text-muted-foreground">Crédito</p>
+            <p className="font-semibold">{formatarMoeda(r.porPagamento.credito)}</p>
+          </div>
+          <div className="p-3 bg-muted/50 rounded-lg">
+            <p className="text-xs text-muted-foreground">Débito</p>
+            <p className="font-semibold">{formatarMoeda(r.porPagamento.debito)}</p>
+          </div>
+          <div className="p-3 bg-muted/50 rounded-lg">
+            <p className="text-xs text-muted-foreground">PIX</p>
+            <p className="font-semibold">{formatarMoeda(r.porPagamento.pix)}</p>
+          </div>
+          <div className="p-3 bg-muted/50 rounded-lg">
+            <p className="text-xs text-muted-foreground">Dinheiro</p>
+            <p className="font-semibold">{formatarMoeda(r.porPagamento.dinheiro)}</p>
+          </div>
+        </div>
+        <div className="mt-3 p-3 bg-muted/30 rounded-lg">
+          <div className="flex justify-between items-center">
+            <p className="text-xs text-muted-foreground font-medium">Total Custos Variáveis do mês</p>
+            <p className="font-bold">{formatarMoeda(r.custosVariaveis)}</p>
+          </div>
+        </div>
+      </div>
+      {(r.totalCredito > 0 || r.totalDebito > 0 || r.totalPix > 0 || r.totalDinheiro > 0) && (
+        <div className="border-t pt-4">
+          <p className="text-sm font-medium mb-3">🧾 Faturamento por forma de pagamento</p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {r.totalCredito > 0 && (
+              <div className="p-3 bg-muted/50 rounded-lg">
+                <p className="text-xs text-muted-foreground">Crédito</p>
+                <p className="font-semibold">{formatarMoeda(r.totalCredito)}</p>
+              </div>
+            )}
+            {r.totalDebito > 0 && (
+              <div className="p-3 bg-muted/50 rounded-lg">
+                <p className="text-xs text-muted-foreground">Débito</p>
+                <p className="font-semibold">{formatarMoeda(r.totalDebito)}</p>
+              </div>
+            )}
+            {r.totalPix > 0 && (
+              <div className="p-3 bg-muted/50 rounded-lg">
+                <p className="text-xs text-muted-foreground">PIX</p>
+                <p className="font-semibold">{formatarMoeda(r.totalPix)}</p>
+              </div>
+            )}
+            {r.totalDinheiro > 0 && (
+              <div className="p-3 bg-muted/50 rounded-lg">
+                <p className="text-xs text-muted-foreground">Dinheiro</p>
+                <p className="font-semibold">{formatarMoeda(r.totalDinheiro)}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground mt-4">
+        💡 Valores referentes apenas a este mês/ano. Custos fixos usam o total ativo atual.
+      </p>
+    </>
+  );
+}
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const { produtos, isLoading: loadingProdutos } = useProdutos();
   const { fichas, isLoading: loadingFichas } = useFichasTecnicas();
   const { totalCustosFixos, isLoading: loadingCustos } = useCustosFixos();
-  const { custosVariaveis, isLoading: loadingCustosVar } = useCustosVariaveis();
   const { vendasMensais } = useConfiguracoes();
-  const { 
-    faturamentos, 
-    isLoading: loadingFaturamento,
-    totalMes,
-    diasLancados,
-  } = useFaturamento();
+  const { relatorioPorMes, isLoading: loadingRelatorio } = useRelatorioTodosMeses();
   
   const [dialogAberto, setDialogAberto] = useState<DialogType>(null);
+  const [relatoriosAberto, setRelatoriosAberto] = useState(false);
 
   const custoFixoPorUnidade = vendasMensais > 0 ? totalCustosFixos / vendasMensais : 0;
 
@@ -124,41 +211,12 @@ export default function Dashboard() {
     [produtosAnalisados]
   );
 
-  // Total custos variáveis
-  const totalCustosVariaveis = useMemo(() => {
-    return custosVariaveis
-      .filter(c => c.ativo)
-      .reduce((acc, c) => acc + Number(c.valor), 0);
-  }, [custosVariaveis]);
+  const ultimoRelatorio = useMemo(() => {
+    if (!relatorioPorMes || relatorioPorMes.length === 0) return null;
+    return relatorioPorMes[0];
+  }, [relatorioPorMes]);
 
-  // Custos variáveis por forma de pagamento
-  const custosVarPorPagamento = useMemo(() => {
-    const ativos = custosVariaveis.filter(c => c.ativo);
-    return {
-      credito: ativos.filter(c => (c as any).forma_pagamento === 'credito').reduce((acc, c) => acc + Number(c.valor), 0),
-      debito: ativos.filter(c => (c as any).forma_pagamento === 'debito').reduce((acc, c) => acc + Number(c.valor), 0),
-      pix: ativos.filter(c => (c as any).forma_pagamento === 'pix').reduce((acc, c) => acc + Number(c.valor), 0),
-      dinheiro: ativos.filter(c => (c as any).forma_pagamento === 'dinheiro').reduce((acc, c) => acc + Number(c.valor), 0),
-    };
-  }, [custosVariaveis]);
-
-  // Relatório mensal
-  const relatorio = useMemo(() => {
-    if (faturamentos.length === 0) return null;
-    const faturamentoTotal = totalMes;
-    const custoFixoMensal = totalCustosFixos;
-    const custoVariavelMensal = totalCustosVariaveis;
-    const resultado = faturamentoTotal - custoFixoMensal - custoVariavelMensal;
-    const margem = faturamentoTotal > 0 ? (resultado / faturamentoTotal) * 100 : 0;
-    const ticketMedio = diasLancados > 0 ? faturamentoTotal / diasLancados : 0;
-    const totalCredito = faturamentos.reduce((acc, f) => acc + Number(f.credito || 0), 0);
-    const totalDebito = faturamentos.reduce((acc, f) => acc + Number(f.debito || 0), 0);
-    const totalPix = faturamentos.reduce((acc, f) => acc + Number(f.pix || 0), 0);
-    const totalDinheiro = faturamentos.reduce((acc, f) => acc + Number(f.dinheiro || 0), 0);
-    return { faturamento: faturamentoTotal, custosFixos: custoFixoMensal, custosVariaveis: custoVariavelMensal, resultado, margem, ticketMedio, diasLancados, totalCredito, totalDebito, totalPix, totalDinheiro };
-  }, [faturamentos, totalMes, totalCustosFixos, totalCustosVariaveis, diasLancados]);
-
-  const isLoading = loadingProdutos || loadingFichas || loadingCustos || loadingCustosVar || loadingFaturamento;
+  const isLoading = loadingProdutos || loadingFichas || loadingCustos;
 
   if (isLoading) {
     return (
@@ -194,6 +252,31 @@ export default function Dashboard() {
       <div className="space-y-6 animate-fade-in">
         <h1 className="page-header">Dashboard</h1>
 
+        {/* Orientação inicial — ordem ideal de uso */}
+        <Collapsible defaultOpen={false}>
+          <Alert className="bg-muted/30 border-muted">
+            <Info className="h-4 w-4" />
+            <AlertDescription>
+              <div>
+                <CollapsibleTrigger asChild>
+                  <button type="button" className="font-medium text-sm text-left hover:underline cursor-pointer">
+                    Ordem ideal para começar no app
+                  </button>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <ol className="list-decimal list-inside text-sm text-muted-foreground mt-2 space-y-1">
+                    <li>Cadastrar ingredientes e embalagens</li>
+                    <li>Cadastrar produtos</li>
+                    <li>Criar fichas técnicas dos produtos produzidos</li>
+                    <li>Lançar custos fixos e variáveis</li>
+                    <li>Acompanhar metas e relatórios</li>
+                  </ol>
+                </CollapsibleContent>
+              </div>
+            </AlertDescription>
+          </Alert>
+        </Collapsible>
+
         {/* Cards de Resumo */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Card 
@@ -213,19 +296,40 @@ export default function Dashboard() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-destructive/10">
-                  <DollarSign className="text-destructive" size={20} />
+          {ultimoRelatorio ? (
+            <Card>
+              <CardContent className="pt-6">
+                <div className="flex items-center gap-3">
+                  <div className={`p-2 rounded-lg ${ultimoRelatorio.resultado >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
+                    <DollarSign className={ultimoRelatorio.resultado >= 0 ? 'text-success' : 'text-destructive'} size={20} />
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Resultado do mês</p>
+                    <p className={`text-2xl font-bold ${ultimoRelatorio.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
+                      {formatarMoeda(ultimoRelatorio.resultado)}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground leading-tight">
+                      Referente a {format(ultimoRelatorio.mes, 'MMMM yyyy', { locale: ptBR })}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Custo Médio</p>
-                  <p className="text-2xl font-bold">{formatarMoeda(resumo.custoMedio)}</p>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card>
+              <CardContent className="pt-6">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-destructive/10">
+                    <DollarSign className="text-destructive" size={20} />
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Custo Médio</p>
+                    <p className="text-2xl font-bold">{formatarMoeda(resumo.custoMedio)}</p>
+                  </div>
                 </div>
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Card Margem Média com subtítulo */}
           <Card>
@@ -242,13 +346,16 @@ export default function Dashboard() {
                         <Info size={14} className="text-muted-foreground cursor-help" />
                       </TooltipTrigger>
                       <TooltipContent className="max-w-xs">
-                        <p>Média ponderada considerando todos os produtos + custos fixos. Não representa a margem individual de cada produto.</p>
+                        <p>
+                          Em média, quanto sobra de lucro a cada R$ 1,00 vendido, já considerando os custos fixos e variáveis.
+                          Não é a margem de um produto específico, e sim do conjunto.
+                        </p>
                       </TooltipContent>
                     </Tooltip>
                   </div>
                   <p className="text-2xl font-bold">{formatarPorcentagem(resumo.margemMedia)}</p>
                   <p className="text-[10px] text-muted-foreground leading-tight">
-                    Média ponderada com custos fixos
+                    Visão geral da margem do seu negócio
                   </p>
                 </div>
               </div>
@@ -282,9 +389,32 @@ export default function Dashboard() {
           <Info className="h-4 w-4" />
           <AlertDescription className="text-xs text-muted-foreground">
             As margens exibidas consideram o custo fixo médio por unidade, calculado a partir da média mensal de vendas.
-            Produtos de baixo valor podem parecer negativos isoladamente, mas o equilíbrio acontece no volume total e no mix de vendas.
+            Produtos de baixo valor podem parecer negativos isoladamente, mas o equilíbrio costuma acontecer no volume total e no mix de vendas.
           </AlertDescription>
         </Alert>
+
+        {/* Bloco de orientação prática */}
+        <Card className="bg-muted/40 border-dashed">
+          <CardContent className="py-3">
+            <p className="text-xs text-muted-foreground">
+              {produtosEmRisco.length > 0 && ultimoRelatorio && ultimoRelatorio.resultado < 0 && (
+                <>Seu mês está no vermelho e há {produtosEmRisco.length} produto(s) em risco. Comece revisando preços e custos na tela de precificação.</>
+              )}
+              {(!ultimoRelatorio || ultimoRelatorio.resultado >= 0) && produtosEmRisco.length > 0 && (
+                <>Você tem {produtosEmRisco.length} produto(s) com risco de prejuízo. Vale revisar preços ou reduzir custos desses itens.</>
+              )}
+              {ultimoRelatorio && ultimoRelatorio.resultado < 0 && produtosEmRisco.length === 0 && (
+                <>O resultado do mês está negativo. Veja se é possível cortar alguns custos fixos/variáveis e ajustar preços de produtos com menor margem.</>
+              )}
+              {(!ultimoRelatorio || ultimoRelatorio.resultado >= 0) && produtosEmRisco.length === 0 && resumo.maisLucrativo && (
+                <>Seu produto mais lucrativo hoje é "{resumo.maisLucrativo.nome}". Considere priorizar as vendas dele e de itens com margem parecida.</>
+              )}
+              {!ultimoRelatorio && produtosEmRisco.length === 0 && !resumo.maisLucrativo && (
+                <>Use os dados acima como guia para ajustar custos, preços e foco de vendas ao longo do mês.</>
+              )}
+            </p>
+          </CardContent>
+        </Card>
 
         {/* Link para ajustar média de vendas */}
         <Button
@@ -294,7 +424,7 @@ export default function Dashboard() {
           onClick={() => navigate('/custos')}
         >
           <Pencil size={14} className="mr-2" />
-          Ajustar média de vendas
+          Ajustar média de vendas usada nos cálculos
         </Button>
 
         {/* Destaques */}
@@ -336,6 +466,16 @@ export default function Dashboard() {
                     <p className="text-sm text-muted-foreground">
                       Lucro: {formatarMoeda(resumo.menosLucrativo.lucroLiquido)} ({formatarPorcentagem(resumo.menosLucrativo.margemLiquida)})
                     </p>
+                    {resumo.menosLucrativo.margemLiquida < 0 && (
+                      <p className="text-[11px] text-destructive mt-1">
+                        Este produto está dando prejuízo. Vale revisar o preço de venda e os custos.
+                      </p>
+                    )}
+                    {resumo.menosLucrativo.margemLiquida >= 0 && resumo.menosLucrativo.margemLiquida < 10 && (
+                      <p className="text-[11px] text-warning mt-1">
+                        Margem muito apertada. Considere ajustar preço ou reduzir custos.
+                      </p>
+                    )}
                   </div>
                   <Badge variant={resumo.menosLucrativo.emRisco ? 'destructive' : 'outline'}>
                     {formatarMoeda(resumo.menosLucrativo.lucroLiquido)}/un
@@ -368,11 +508,21 @@ export default function Dashboard() {
                 </thead>
                 <tbody>
                   {produtosAnalisados.sort((a, b) => b.margemLiquida - a.margemLiquida).map(produto => (
-                    <tr key={produto.id} className="border-b last:border-0">
+                    <tr
+                      key={produto.id}
+                      className={`border-b last:border-0 ${produto.emRisco ? 'bg-destructive/5' : ''}`}
+                    >
                       <td className="py-2">
                         <div className="flex items-center gap-2">
                           <span>{produto.nome}</span>
-                          {produto.emRisco && <AlertTriangle className="text-destructive" size={14} />}
+                          {produto.emRisco && (
+                            <>
+                              <AlertTriangle className="text-destructive" size={14} />
+                              <Badge variant="destructive" className="text-[10px] font-normal">
+                                Em risco
+                              </Badge>
+                            </>
+                          )}
                         </div>
                       </td>
                       <td className="text-right py-2 text-destructive">{formatarMoeda(produto.custoProducao)}</td>
@@ -430,127 +580,57 @@ export default function Dashboard() {
             </div>
             <div className="flex justify-end pt-4">
               <Button variant="outline" onClick={() => navigate('/precificacao')}>
-                Ajustar Preços
+                Ir para precificação
               </Button>
             </div>
           </DialogContent>
         </Dialog>
 
-        {/* Relatórios Mensais */}
-        {relatorio && (
+        {/* Relatórios Mensais: uma linha expansível por mês com dados */}
+        {(loadingRelatorio || relatorioPorMes.length > 0) && (
           <Card>
-            <CardHeader>
+            <CardHeader
+              className="cursor-pointer select-none flex flex-row items-center justify-between gap-2 py-6 transition-colors hover:bg-muted/40 rounded-t-lg"
+              onClick={() => setRelatoriosAberto((prev) => !prev)}
+            >
               <CardTitle className="text-lg flex items-center gap-2">
                 <BarChart3 size={20} />
                 Relatórios
               </CardTitle>
+              <span className="text-muted-foreground shrink-0" aria-hidden="true">
+                {relatoriosAberto ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+              </span>
             </CardHeader>
-            <CardContent>
-              <Accordion type="single" collapsible>
-                <AccordionItem value={format(new Date(), 'yyyy-MM')}>
-                  <AccordionTrigger className="hover:no-underline">
-                    <div className="flex items-center gap-3">
-                      <span className="font-medium capitalize">
-                        {format(new Date(), 'MMMM yyyy', { locale: ptBR })}
-                      </span>
-                      <span className="text-sm text-muted-foreground">
-                        {formatarMoeda(relatorio.faturamento)}
-                      </span>
-                    </div>
-                  </AccordionTrigger>
-                  <AccordionContent>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                      <div className="p-4 bg-success/10 rounded-lg">
-                        <p className="text-xs text-muted-foreground">Faturamento Total</p>
-                        <p className="text-xl font-bold text-success">{formatarMoeda(relatorio.faturamento)}</p>
-                      </div>
-                      <div className="p-4 bg-destructive/10 rounded-lg">
-                        <p className="text-xs text-muted-foreground">Custos Fixos Totais</p>
-                        <p className="text-xl font-bold text-destructive">{formatarMoeda(relatorio.custosFixos)}</p>
-                      </div>
-                      <div className="p-4 bg-warning/10 rounded-lg">
-                        <p className="text-xs text-muted-foreground">Custos Variáveis Totais</p>
-                        <p className="text-xl font-bold text-warning">{formatarMoeda(relatorio.custosVariaveis)}</p>
-                      </div>
-                      <div className={`p-4 rounded-lg ${relatorio.resultado >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
-                        <p className="text-xs text-muted-foreground">{relatorio.resultado >= 0 ? 'Lucro do Período' : 'Prejuízo do Período'}</p>
-                        <p className={`text-xl font-bold ${relatorio.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
-                          {formatarMoeda(relatorio.resultado)}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Custos Variáveis por Forma de Pagamento */}
-                    <div className="border-t pt-4 mb-4">
-                      <p className="text-sm font-medium mb-2">💳 Custos Variáveis por Forma de Pagamento</p>
-                      <p className="text-xs text-muted-foreground mb-3">
-                        Custos variáveis representam gastos diretamente ligados à produção ou operação, como mercado, embalagens e outros custos do dia a dia.
-                      </p>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                        <div className="p-3 bg-muted/50 rounded-lg">
-                          <p className="text-xs text-muted-foreground">Crédito</p>
-                          <p className="font-semibold">{formatarMoeda(custosVarPorPagamento.credito)}</p>
-                        </div>
-                        <div className="p-3 bg-muted/50 rounded-lg">
-                          <p className="text-xs text-muted-foreground">Débito</p>
-                          <p className="font-semibold">{formatarMoeda(custosVarPorPagamento.debito)}</p>
-                        </div>
-                        <div className="p-3 bg-muted/50 rounded-lg">
-                          <p className="text-xs text-muted-foreground">PIX</p>
-                          <p className="font-semibold">{formatarMoeda(custosVarPorPagamento.pix)}</p>
-                        </div>
-                        <div className="p-3 bg-muted/50 rounded-lg">
-                          <p className="text-xs text-muted-foreground">Dinheiro</p>
-                          <p className="font-semibold">{formatarMoeda(custosVarPorPagamento.dinheiro)}</p>
-                        </div>
-                      </div>
-                      <div className="mt-3 p-3 bg-muted/30 rounded-lg">
-                        <div className="flex justify-between items-center">
-                          <p className="text-xs text-muted-foreground font-medium">Total Custos Variáveis</p>
-                          <p className="font-bold">{formatarMoeda(totalCustosVariaveis)}</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Resumo vendas por forma de pagamento */}
-                    {(relatorio.totalCredito > 0 || relatorio.totalDebito > 0 || relatorio.totalPix > 0 || relatorio.totalDinheiro > 0) && (
-                      <div className="border-t pt-4">
-                        <p className="text-sm font-medium mb-3">🧾 Faturamento por forma de pagamento</p>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                          {relatorio.totalCredito > 0 && (
-                            <div className="p-3 bg-muted/50 rounded-lg">
-                              <p className="text-xs text-muted-foreground">Crédito</p>
-                              <p className="font-semibold">{formatarMoeda(relatorio.totalCredito)}</p>
-                            </div>
-                          )}
-                          {relatorio.totalDebito > 0 && (
-                            <div className="p-3 bg-muted/50 rounded-lg">
-                              <p className="text-xs text-muted-foreground">Débito</p>
-                              <p className="font-semibold">{formatarMoeda(relatorio.totalDebito)}</p>
-                            </div>
-                          )}
-                          {relatorio.totalPix > 0 && (
-                            <div className="p-3 bg-muted/50 rounded-lg">
-                              <p className="text-xs text-muted-foreground">PIX</p>
-                              <p className="font-semibold">{formatarMoeda(relatorio.totalPix)}</p>
-                            </div>
-                          )}
-                          {relatorio.totalDinheiro > 0 && (
-                            <div className="p-3 bg-muted/50 rounded-lg">
-                              <p className="text-xs text-muted-foreground">Dinheiro</p>
-                              <p className="font-semibold">{formatarMoeda(relatorio.totalDinheiro)}</p>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                    <p className="text-xs text-muted-foreground mt-4">
-                      💡 Este relatório é gerado automaticamente com base nos lançamentos diários, custos fixos e custos variáveis cadastrados.
-                    </p>
-                  </AccordionContent>
-                </AccordionItem>
-              </Accordion>
-            </CardContent>
+            {relatoriosAberto && (
+              <CardContent>
+                {loadingRelatorio ? (
+                  <Skeleton className="h-24 w-full" />
+                ) : (
+                  <Accordion type="single" collapsible defaultValue="">
+                    {relatorioPorMes.map((r) => (
+                      <AccordionItem key={r.mesKey} value={r.mesKey}>
+                        <AccordionTrigger className="hover:no-underline">
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <span className="font-medium capitalize">
+                              {format(r.mes, 'MMMM yyyy', { locale: ptBR })}
+                            </span>
+                            <span className="text-sm text-muted-foreground">
+                              Faturamento: {formatarMoeda(r.faturamento)}
+                            </span>
+                            <span className={`text-sm font-medium ${r.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
+                              {r.resultado >= 0 ? 'Lucro' : 'Prejuízo'}: {formatarMoeda(r.resultado)}
+                            </span>
+                          </div>
+                        </AccordionTrigger>
+                        <AccordionContent>
+                          <DetalheRelatorioMensal r={r} />
+                        </AccordionContent>
+                      </AccordionItem>
+                    ))}
+                  </Accordion>
+                )}
+              </CardContent>
+            )}
           </Card>
         )}
       </div>

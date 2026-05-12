@@ -13,6 +13,12 @@ import Custos from "@/pages/Custos";
 import MetasCrescimento from "@/pages/MetasCrescimento";
 import Relatorios from "@/pages/Relatorios";
 import NotFound from "./pages/NotFound";
+import Login from "@/pages/Login";
+import Cadastro from "@/pages/Cadastro";
+import RecuperarSenha from "@/pages/RecuperarSenha";
+import ResetarSenha from "@/pages/ResetarSenha";
+import ProtectedRoute from "@/components/auth/ProtectedRoute";
+import { AuthProvider } from "@/auth/AuthProvider";
 
 const queryClient = new QueryClient();
 
@@ -21,21 +27,31 @@ const App = () => (
     <TooltipProvider>
       <Toaster />
       <Sonner />
-      <BrowserRouter>
-        <Routes>
-          <Route element={<AppLayout />}>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/ingredientes" element={<Ingredientes />} />
-            <Route path="/produtos" element={<Produtos />} />
-            <Route path="/fichas-tecnicas" element={<FichaTecnica />} />
-            <Route path="/custos" element={<Custos />} />
-            <Route path="/precificacao" element={<Precificacao />} />
-            <Route path="/metas" element={<MetasCrescimento />} />
-            <Route path="/relatorios" element={<Relatorios />} />
-          </Route>
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/cadastro" element={<Cadastro />} />
+            <Route path="/recuperar-senha" element={<RecuperarSenha />} />
+            <Route path="/resetar-senha" element={<ResetarSenha />} />
+
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppLayout />}>
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/ingredientes" element={<Ingredientes />} />
+                <Route path="/produtos" element={<Produtos />} />
+                <Route path="/fichas-tecnicas" element={<FichaTecnica />} />
+                <Route path="/custos" element={<Custos />} />
+                <Route path="/precificacao" element={<Precificacao />} />
+                <Route path="/metas" element={<MetasCrescimento />} />
+                <Route path="/relatorios" element={<Relatorios />} />
+              </Route>
+            </Route>
+
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
     </TooltipProvider>
   </QueryClientProvider>
 );

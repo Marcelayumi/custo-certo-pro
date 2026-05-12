@@ -33,10 +33,11 @@ export function useCustosFixos() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['custos-fixos'] });
+      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
     },
     onError: (error) => {
       console.error('Erro ao atualizar custo fixo:', error);
-      toast.error('Erro ao atualizar custo fixo');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -53,11 +54,12 @@ export function useCustosFixos() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['custos-fixos'] });
-      toast.success('Custo fixo adicionado!');
+      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      toast.success('Salvo com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao adicionar custo fixo:', error);
-      toast.error('Erro ao adicionar custo fixo');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -72,11 +74,12 @@ export function useCustosFixos() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['custos-fixos'] });
-      toast.success('Custo fixo removido!');
+      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao remover custo fixo:', error);
-      toast.error('Erro ao remover custo fixo');
+      toast.error('Não foi possível excluir. Tente novamente.');
     },
   });
 
@@ -124,10 +127,12 @@ export function useCustosVariaveis() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['custos-variaveis'] });
+      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
+      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
     },
     onError: (error) => {
       console.error('Erro ao atualizar custo variável:', error);
-      toast.error('Erro ao atualizar custo variável');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -144,11 +149,13 @@ export function useCustosVariaveis() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['custos-variaveis'] });
-      toast.success('Custo variável adicionado!');
+      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
+      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      toast.success('Salvo com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao adicionar custo variável:', error);
-      toast.error('Erro ao adicionar custo variável');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -163,11 +170,13 @@ export function useCustosVariaveis() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['custos-variaveis'] });
-      toast.success('Custo variável removido!');
+      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
+      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao remover custo variável:', error);
-      toast.error('Erro ao remover custo variável');
+      toast.error('Não foi possível excluir. Tente novamente.');
     },
   });
 
@@ -199,11 +208,13 @@ export function useConfiguracoes() {
     mutationFn: async ({ chave, valor }: { chave: string; valor: string }) => {
       const { data, error } = await supabase
         .from('configuracoes')
-        .update({ valor })
-        .eq('chave', chave)
+        .upsert(
+          { chave, valor },
+          { onConflict: 'user_id,chave' }
+        )
         .select()
         .single();
-      
+
       if (error) throw error;
       return data;
     },
@@ -212,7 +223,7 @@ export function useConfiguracoes() {
     },
     onError: (error) => {
       console.error('Erro ao atualizar configuração:', error);
-      toast.error('Erro ao atualizar configuração');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 

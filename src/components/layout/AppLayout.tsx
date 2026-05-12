@@ -13,7 +13,10 @@ import {
   Target,
   BarChart3
 } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { useAuth } from '@/auth/AuthProvider';
 
 const menuItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -28,6 +31,11 @@ const menuItems = [
 
 export function AppLayout() {
   const [menuAberto, setMenuAberto] = useState(false);
+  const { user, signOut } = useAuth();
+
+  const handleLogout = async () => {
+    await signOut();
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -90,6 +98,22 @@ export function AppLayout() {
           <p className="text-xs text-sidebar-foreground/50 text-center">
             Versão 3.0.0
           </p>
+          <div className="mt-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start"
+              onClick={handleLogout}
+            >
+              <LogOut size={16} className="mr-2" />
+              Sair
+            </Button>
+            {user?.email && (
+              <p className="text-[10px] text-sidebar-foreground/60 mt-2 truncate" title={user.email}>
+                {user.email}
+              </p>
+            )}
+          </div>
         </div>
       </aside>
 

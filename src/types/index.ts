@@ -59,6 +59,7 @@ export interface FichaTecnica {
   produto_id: string;
   custo_embalagem: number;
   custo_total: number;
+  tempo_producao: number;
   created_at: string;
   updated_at: string;
 }

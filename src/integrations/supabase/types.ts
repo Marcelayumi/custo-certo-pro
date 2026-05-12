@@ -192,6 +192,7 @@ export type Database = {
           custo_total: number
           id: string
           produto_id: string
+          tempo_producao: number
           updated_at: string
         }
         Insert: {
@@ -200,6 +201,7 @@ export type Database = {
           custo_total?: number
           id?: string
           produto_id: string
+          tempo_producao?: number
           updated_at?: string
         }
         Update: {
@@ -208,6 +210,7 @@ export type Database = {
           custo_total?: number
           id?: string
           produto_id?: string
+          tempo_producao?: number
           updated_at?: string
         }
         Relationships: [

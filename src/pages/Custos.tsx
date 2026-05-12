@@ -7,13 +7,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda } from '@/lib/formatters';
+import { formatarMoeda, formatarNomeExibicao } from '@/lib/formatters';
 import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { format, isWithinInterval, startOfDay, endOfDay, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
@@ -24,6 +25,16 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 function useDebounce<T>(value: T, delay: number): T {
   const [debouncedValue, setDebouncedValue] = useState<T>(value);
@@ -60,20 +71,57 @@ export default function Custos() {
   const [filtroDataFim, setFiltroDataFim] = useState<Date | undefined>(undefined);
   const filtroAtivo = filtroDataInicio && filtroDataFim;
   
-  const custosVariaveisFiltrados = useMemo(() => {
-    if (!filtroDataInicio || !filtroDataFim) return custosVariaveis;
-    return custosVariaveis.filter(c => {
-      const dataCusto = (c as any).data_lancamento ? parseISO((c as any).data_lancamento) : parseISO(c.created_at);
-      return isWithinInterval(dataCusto, {
-        start: startOfDay(filtroDataInicio),
-        end: endOfDay(filtroDataFim),
-      });
+  const [mesSelecionado, setMesSelecionado] = useState<string>('');
+  const [custoFixoExcluir, setCustoFixoExcluir] = useState<any>(null);
+  const [custoVariavelExcluir, setCustoVariavelExcluir] = useState<any>(null);
+
+  const mesesDisponiveis = useMemo(() => {
+    const mapa = new Map<string, Date>();
+    custosVariaveis.forEach((c: any) => {
+      const dataCusto = c.data_lancamento ? parseISO(c.data_lancamento) : parseISO(c.created_at);
+      const chave = format(dataCusto, 'yyyy-MM');
+      if (!mapa.has(chave)) {
+        mapa.set(chave, new Date(dataCusto.getFullYear(), dataCusto.getMonth(), 1));
+      }
     });
-  }, [custosVariaveis, filtroDataInicio, filtroDataFim]);
+
+    return Array.from(mapa.entries())
+      .sort((a, b) => b[1].getTime() - a[1].getTime())
+      .map(([chave, data]) => ({
+        chave,
+        data,
+        label: format(data, 'MMMM yyyy', { locale: ptBR }),
+      }));
+  }, [custosVariaveis]);
+
+  useEffect(() => {
+    if (!mesSelecionado && mesesDisponiveis.length > 0) {
+      setMesSelecionado(mesesDisponiveis[0].chave);
+    }
+  }, [mesesDisponiveis, mesSelecionado]);
+
+  const custosVariaveisDoMes = useMemo(() => {
+    if (!mesSelecionado) return [];
+
+    return custosVariaveis.filter((c: any) => {
+      const dataCusto = c.data_lancamento ? parseISO(c.data_lancamento) : parseISO(c.created_at);
+      const chave = format(dataCusto, 'yyyy-MM');
+      if (chave !== mesSelecionado) return false;
+
+      if (filtroDataInicio && filtroDataFim) {
+        return isWithinInterval(dataCusto, {
+          start: startOfDay(filtroDataInicio),
+          end: endOfDay(filtroDataFim),
+        });
+      }
+
+      return true;
+    });
+  }, [custosVariaveis, mesSelecionado, filtroDataInicio, filtroDataFim]);
 
   const resumoFiltro = useMemo(() => {
-    const total = custosVariaveisFiltrados.reduce((acc, c) => acc + Number(c.valor), 0);
-    const items = custosVariaveisFiltrados;
+    const total = custosVariaveisDoMes.reduce((acc, c) => acc + Number(c.valor), 0);
+    const items = custosVariaveisDoMes;
     const porPagamento = {
       credito: items.filter(c => (c as any).forma_pagamento === 'credito').reduce((acc, c) => acc + Number(c.valor), 0),
       debito: items.filter(c => (c as any).forma_pagamento === 'debito').reduce((acc, c) => acc + Number(c.valor), 0),
@@ -81,7 +129,7 @@ export default function Custos() {
       dinheiro: items.filter(c => !((c as any).forma_pagamento) || (c as any).forma_pagamento === 'dinheiro').reduce((acc, c) => acc + Number(c.valor), 0),
     };
     return { total, porPagamento, quantidade: items.length };
-  }, [custosVariaveisFiltrados]);
+  }, [custosVariaveisDoMes]);
   
   const [vendasInput, setVendasInput] = useState(vendasMensais);
   const debouncedVendas = useDebounce(vendasInput, 800);
@@ -160,7 +208,7 @@ export default function Custos() {
             Onde você trabalha?
           </CardTitle>
           <CardDescription>
-            Isso ajuda a calcular melhor os custos compartilhados com a casa.
+            Escolha onde o negócio funciona para calcular melhor os custos mensais.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -199,18 +247,18 @@ export default function Custos() {
           <Alert className="bg-muted/30 border-muted">
             <Info className="h-4 w-4" />
             <AlertDescription className="text-xs">
-              Este valor é calculado dividindo os custos fixos mensais pela média de itens vendidos no mês. É uma estimativa para simulação de cenários.
+              Aqui você vê quanto, em média, dos seus custos fixos cai em cada unidade vendida, usando a quantidade que você vende por mês como referência.
             </AlertDescription>
           </Alert>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label className="input-label">Vendas Mensais (média)</Label>
-              <div className="flex gap-2">
+              <Label className="input-label">Quantidade média vendida por mês</Label>
+              <div className="flex items-center gap-2">
                 <Input
                   type="number"
                   value={vendasInput}
                   onChange={(e) => setVendasInput(Number(e.target.value))}
-                  className="bg-background"
+                  className="bg-background max-w-[130px]"
                   min={1}
                 />
                 <Button 
@@ -222,7 +270,7 @@ export default function Custos() {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                Média total de produtos vendidos por mês.
+                Informe quantas unidades, em média, você vende por mês. Esse número é usado para dividir os custos fixos.
               </p>
             </div>
             <div className="p-4 bg-primary/10 rounded-lg">
@@ -273,14 +321,16 @@ export default function Custos() {
                   <ChevronUp size={16} className="mr-2" />
                   Fechar lista
                 </Button>
-                {custosFixos.map((custo) => (
+                {custosFixos.length === 0 ? (
+                  <p className="text-sm text-muted-foreground text-center py-4">Nenhum custo fixo cadastrado ainda. Clique em &quot;Adicionar&quot; acima para começar.</p>
+                ) : custosFixos.map((custo) => (
                   <CustoFixoItem
                     key={custo.id}
                     custo={custo}
                     trabalhaEmCasa={trabalhaEmCasa}
                     onToggle={(checked) => atualizarFixo({ id: custo.id, ativo: checked })}
                     onUpdate={handleAtualizarFixo}
-                    onRemove={() => removerFixo(custo.id)}
+                    onRemove={() => setCustoFixoExcluir(custo)}
                     onUpdateCompartilhado={(compartilhado, percentual) => {
                       atualizarFixo({ id: custo.id, compartilhado, percentual_negocio: percentual } as any);
                     }}
@@ -300,10 +350,10 @@ export default function Custos() {
                 Custos Variáveis
               </CardTitle>
               <CardDescription>
-                Custos variáveis são gastos que aumentam conforme a produção ou venda, como ingredientes e embalagens.
+                Gastos que sobem quando você produz ou vende mais, como compras de ingredientes e embalagens.
               </CardDescription>
               <p className="text-sm font-semibold text-warning mt-1">
-                Total gasto: {formatarMoeda(custosVariaveis.reduce((acc, c) => acc + Number(c.valor), 0))}
+                Total gasto no mês: {formatarMoeda(custosVariaveisDoMes.reduce((acc, c) => acc + Number(c.valor), 0))}
               </p>
             </div>
             <Button variant="outline" size="sm" onClick={() => setDialogVariavelAberto(true)}>
@@ -312,10 +362,31 @@ export default function Custos() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-3">
+            {/* Seleção de mês para visualização */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                Escolha o mês que deseja analisar. O total e a lista abaixo consideram apenas este mês.
+              </p>
+              {mesesDisponiveis.length > 0 && (
+                <Select value={mesSelecionado} onValueChange={setMesSelecionado}>
+                  <SelectTrigger className="w-[200px] bg-background h-8 text-xs">
+                    <SelectValue placeholder="Mês analisado" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover border shadow-lg">
+                    {mesesDisponiveis.map((mes) => (
+                      <SelectItem key={mes.chave} value={mes.chave} className="text-xs">
+                        {mes.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+
             <Alert className="bg-muted/30">
               <Info className="h-4 w-4" />
               <AlertDescription className="text-xs">
-                Compras de mercado impactam o custo dos produtos através das fichas técnicas, conforme o uso dos ingredientes. Taxas de venda (cartão, iFood) ficam apenas na tela de Precificação.
+                Aqui entram apenas compras e outros gastos que variam com a produção/venda. Taxas de venda (cartão, iFood) ficam na tela de Precificação.
               </AlertDescription>
             </Alert>
 
@@ -323,7 +394,7 @@ export default function Custos() {
             <div className="p-3 rounded-lg border bg-muted/20 space-y-3">
               <p className="text-xs text-muted-foreground flex items-center gap-1">
                 <CalendarIcon size={12} />
-                Use o período para analisar quanto você realmente gastou em compras e custos variáveis.
+                Use o período para filtrar os lançamentos dentro do mês selecionado e entender melhor um intervalo específico.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Popover>
@@ -392,7 +463,7 @@ export default function Custos() {
             {!variaveisAbertos ? (
               <Button variant="outline" onClick={() => setVariaveisAbertos(true)} className="w-full">
                 <ChevronDown size={16} className="mr-2" />
-                Ver custos variáveis ({custosVariaveisFiltrados.length})
+                Ver custos variáveis ({custosVariaveisDoMes.length})
               </Button>
             ) : (
               <>
@@ -400,18 +471,22 @@ export default function Custos() {
                   <ChevronUp size={16} className="mr-2" />
                   Fechar lista
                 </Button>
-                {custosVariaveisFiltrados.map((custo) => (
+                {custosVariaveisDoMes.map((custo) => (
                   <CustoVariavelItem
                     key={custo.id}
                     custo={custo}
                     onUpdate={handleAtualizarVariavel}
                     onUpdatePagamento={(forma) => atualizarVariavel({ id: custo.id, forma_pagamento: forma } as any)}
                     onUpdateData={(data) => atualizarVariavel({ id: custo.id, data_lancamento: data } as any)}
-                    onRemove={() => removerVariavel(custo.id)}
+                    onRemove={() => setCustoVariavelExcluir(custo)}
                   />
                 ))}
-                {custosVariaveisFiltrados.length === 0 && filtroAtivo && (
-                  <p className="text-sm text-muted-foreground text-center py-4">Nenhum custo variável encontrado neste período.</p>
+                {custosVariaveisDoMes.length === 0 && (
+                  <p className="text-sm text-muted-foreground text-center py-4">
+                    {filtroAtivo
+                      ? 'Nenhum custo variável encontrado neste período deste mês.'
+                      : 'Nenhum custo variável encontrado neste mês. Adicione um novo custo variável para começar.'}
+                  </p>
                 )}
               </>
             )}
@@ -504,6 +579,46 @@ export default function Custos() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!custoFixoExcluir} onOpenChange={() => setCustoFixoExcluir(null)}>
+        <AlertDialogContent className="bg-card">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir custo fixo?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Tem certeza que deseja excluir "{custoFixoExcluir ? formatarNomeExibicao(custoFixoExcluir.nome) : ''}"? Esta ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => { if (custoFixoExcluir) { removerFixo(custoFixoExcluir.id); setCustoFixoExcluir(null); } }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!custoVariavelExcluir} onOpenChange={() => setCustoVariavelExcluir(null)}>
+        <AlertDialogContent className="bg-card">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir lançamento?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Tem certeza que deseja excluir "{custoVariavelExcluir ? formatarNomeExibicao(custoVariavelExcluir.nome) : ''}" ({custoVariavelExcluir ? formatarMoeda(Number(custoVariavelExcluir.valor)) : ''})? Esta ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => { if (custoVariavelExcluir) { removerVariavel(custoVariavelExcluir.id); setCustoVariavelExcluir(null); } }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -536,9 +651,14 @@ function CustoFixoItem({ custo, trabalhaEmCasa, onToggle, onUpdate, onRemove, on
   return (
     <div className="p-3 bg-muted/30 rounded-lg space-y-2">
       <div className="flex items-center gap-3">
-        <Switch checked={custo.ativo} onCheckedChange={onToggle} />
+        <div className="flex flex-col items-center justify-center gap-1">
+          <Switch checked={custo.ativo} onCheckedChange={onToggle} />
+          <span className="text-[9px] text-muted-foreground leading-none">
+            Inclui no cálculo
+          </span>
+        </div>
         <span className={`flex-1 text-sm ${!custo.ativo && 'text-muted-foreground line-through'}`}>
-          {custo.nome}
+          {formatarNomeExibicao(custo.nome)}
         </span>
         <InputMoeda value={valor} onChange={setValor} className="w-32 bg-background" disabled={!custo.ativo} />
         <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={onRemove}>
@@ -614,17 +734,19 @@ function CustoVariavelItem({ custo, onUpdate, onUpdatePagamento, onUpdateData, o
     <div className="p-3 bg-muted/30 rounded-lg space-y-2">
       <div className="flex items-center gap-3">
         <div className="flex-1">
-          <span className="text-sm">{custo.nome}</span>
-          {custo.data_lancamento && (
-            <span className="text-[10px] text-muted-foreground ml-2">
-              {format(parseISO(custo.data_lancamento), "dd/MM/yyyy")}
+          <span className="text-sm font-medium">{custo.nome}</span>
+          <div className="mt-0.5 space-x-1">
+            {custo.data_lancamento && (
+              <span className="text-[10px] text-muted-foreground">
+                {format(parseISO(custo.data_lancamento), "dd/MM/yyyy")}
+              </span>
+            )}
+            <span className="text-[10px] text-muted-foreground">
+              • {FORMAS_PAGAMENTO.find(f => f.value === formaPagamento)?.label || 'Dinheiro'}
             </span>
-          )}
-          <span className="text-[10px] text-muted-foreground ml-2">
-            • {FORMAS_PAGAMENTO.find(f => f.value === formaPagamento)?.label || 'Dinheiro'}
-          </span>
+          </div>
         </div>
-        <span className="text-sm font-medium whitespace-nowrap">{formatarMoeda(Number(custo.valor))}</span>
+        <span className="text-sm font-semibold whitespace-nowrap">{formatarMoeda(Number(custo.valor))}</span>
         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditando(!editando)}>
           {editando ? <ChevronUp size={16} /> : <Pencil size={16} />}
         </Button>

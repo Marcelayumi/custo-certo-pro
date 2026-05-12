@@ -73,6 +73,8 @@ export default function Precificacao() {
     return produtos.find(p => p.id === produtoSelecionadoId);
   }, [produtos, produtoSelecionadoId]);
 
+  const isRevenda = produtoSelecionado?.tipo === 'revenda';
+
   const fichaTecnica = useMemo(() => 
     fichas.find(f => f.produto_id === produtoSelecionadoId),
     [fichas, produtoSelecionadoId]
@@ -143,11 +145,13 @@ export default function Precificacao() {
 
   const custoMaoDeObra = useMemo(() => {
     if (!produtoSelecionado || produtoSelecionado.tipo === 'revenda') return 0;
-    const tempoProducao = Number(produtoSelecionado.tempo_producao || 0);
-    const custoTotal = tempoProducao * custoMinutoCalc;
+    // Tempo de produção em minutos vem da ficha técnica; se não houver, cai para 0
+    const tempoProducaoMin = fichaTecnica ? Number((fichaTecnica as any).produtos?.tempo_producao ?? (fichaTecnica as any).tempo_producao ?? 0) : 0;
+    if (tempoProducaoMin <= 0) return 0;
+    const custoTotal = tempoProducaoMin * custoMinutoCalc;
     const rendimento = produtoSelecionado.rendimento || 1;
     return custoTotal / rendimento;
-  }, [produtoSelecionado, custoMinutoCalc]);
+  }, [produtoSelecionado, fichaTecnica, custoMinutoCalc]);
 
   const custoProducaoBase = useMemo(() => {
     if (!produtoSelecionado) return 0;
@@ -260,7 +264,7 @@ export default function Precificacao() {
         <h1 className="page-header">Precificar Produto</h1>
         <EmptyState
           icon={Calculator}
-          titulo="Nenhum produto pronto para precificar"
+          titulo="Nenhum produto para precificar"
           descricao="Para calcular a precificação, cadastre a ficha técnica dos seus produtos ou o custo de compra para produtos de revenda."
           acao={{
             label: 'Criar Ficha Técnica',
@@ -283,77 +287,155 @@ export default function Precificacao() {
             Custo da Mão de Obra (Produção)
           </CardTitle>
           <CardDescription>
-            Informe o valor mensal da pessoa responsável pela produção. O sistema calcula automaticamente o custo por hora e por minuto.
+            Quanto você paga por mês pelo trabalho na produção. O valor da hora e do minuto é usado na precificação dos produtos produzidos: multiplicamos o tempo de produção (informado na ficha técnica) pelo custo do minuto.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {isRevenda && (
+            <Alert className="bg-muted/30 border-dashed text-xs">
+              <Info className="h-4 w-4" />
+              <AlertDescription className="text-xs text-muted-foreground">
+                O produto selecionado é <strong>comprado para revenda</strong>. O custo de mão de obra não é somado a este produto,
+                mas essas informações são importantes para os produtos que você <strong>produz</strong>.
+              </AlertDescription>
+            </Alert>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <Label className="input-label">Valor mensal (salário/pró-labore)</Label>
+              <Label className="input-label">Quanto você paga por mês</Label>
               <InputMoeda value={salarioInput} onChange={setSalarioInput} className="bg-background" />
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Considere salário, pró-labore ou valor que você tira pelo trabalho na produção.
+              </p>
             </div>
             <div>
-              <Label className="input-label">Dias de produção/mês</Label>
-              <Input type="number" value={diasInput} onChange={(e) => setDiasInput(Number(e.target.value) || 0)} className="bg-background" min={1} max={31} />
+              <Label className="input-label">Dias de produção por mês</Label>
+              <Input
+                type="number"
+                value={diasInput}
+                onChange={(e) => setDiasInput(Number(e.target.value) || 0)}
+                className="bg-background"
+                min={1}
+                max={31}
+              />
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Considere apenas os dias em que você realmente produz.
+              </p>
             </div>
             <div>
-              <Label className="input-label">Horas de produção/dia</Label>
-              <Input type="number" value={horasInput} onChange={(e) => setHorasInput(Number(e.target.value) || 0)} className="bg-background" min={1} max={24} step="0.5" />
+              <Label className="input-label">Horas de produção por dia</Label>
+              <Input
+                type="number"
+                value={horasInput}
+                onChange={(e) => setHorasInput(Number(e.target.value) || 0)}
+                className="bg-background"
+                min={1}
+                max={24}
+                step="0.5"
+              />
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Informe apenas as horas em que você está de fato produzindo.
+              </p>
             </div>
           </div>
           
           {salarioInput > 0 && (
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-3 bg-warning/10 rounded-lg">
-                <p className="text-xs text-muted-foreground">Valor da hora</p>
-                <p className="text-lg font-bold">{formatarMoeda(custoHoraCalc)}</p>
+            <>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="p-3 bg-warning/10 rounded-lg">
+                  <p className="text-xs text-muted-foreground">Custo da sua hora de produção</p>
+                  <p className="text-lg font-bold">{formatarMoeda(custoHoraCalc)}</p>
+                </div>
+                <div className="p-3 bg-warning/10 rounded-lg">
+                  <p className="text-xs text-muted-foreground">Custo do minuto de produção</p>
+                  <p className="text-lg font-bold">{formatarMoeda(custoMinutoCalc)}</p>
+                  <p className="text-[11px] text-muted-foreground mt-1">Usado na precificação: tempo da ficha × este valor</p>
+                </div>
               </div>
-              <div className="p-3 bg-warning/10 rounded-lg">
-                <p className="text-xs text-muted-foreground">Valor do minuto</p>
-                <p className="text-lg font-bold">{formatarMoeda(custoMinutoCalc)}</p>
-              </div>
-            </div>
+              {!isRevenda && produtoSelecionado && fichaTecnica && Number((fichaTecnica as any).produtos?.tempo_producao ?? (fichaTecnica as any).tempo_producao ?? 0) > 0 && (
+                <p className="text-xs text-warning/90 bg-warning/10 rounded-lg p-2">
+                  O produto selecionado tem <strong>{(fichaTecnica as any).produtos?.tempo_producao ?? (fichaTecnica as any).tempo_producao ?? 0} min</strong> de produção na ficha técnica. Esse tempo está sendo considerado no custo da precificação.
+                </p>
+              )}
+            </>
           )}
 
           <p className="text-xs text-muted-foreground">
-            💡 Se mais de uma pessoa participa da produção, utilize como referência o maior salário ou pró-labore entre elas.
+            💡 Se mais de uma pessoa participa da produção, use como referência o maior salário ou pró-labore entre elas.
           </p>
 
           {maoDeObraAlterada && (
             <Button onClick={handleSalvarMaoDeObra} size="sm">
               <Save size={16} className="mr-2" />
-              Salvar Configuração
+              Salvar configuração de mão de obra
             </Button>
           )}
         </CardContent>
       </Card>
 
       {/* Seletor de Produto */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Precificar Produto</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Label className="input-label">Produto</Label>
-          <Select value={produtoSelecionadoId} onValueChange={handleProdutoChange}>
-            <SelectTrigger className="bg-background">
-              <SelectValue placeholder="Escolha um produto" />
-            </SelectTrigger>
-            <SelectContent className="bg-popover border shadow-lg">
-              {produtosValidos.map((produto) => (
-                <SelectItem key={produto.id} value={produto.id}>
-                  <div className="flex items-center gap-2">
-                    <span>{produto.nome}</span>
-                    <Badge variant="outline" className="text-xs">
-                      {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
-                    </Badge>
-                  </div>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </CardContent>
-      </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Precificar Produto</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <Label className="input-label">Produto</Label>
+                <Select value={produtoSelecionadoId} onValueChange={handleProdutoChange}>
+                  <SelectTrigger className="bg-background">
+                    <SelectValue placeholder="Escolha um produto" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover border shadow-lg">
+                    {produtosValidos.map((produto) => (
+                      <SelectItem key={produto.id} value={produto.id}>
+                        <div className="flex items-center gap-2">
+                          <span>{produto.nome}</span>
+                          <Badge variant="outline" className="text-xs">
+                            {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
+                          </Badge>
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {produtoSelecionado && (
+                <Card className="bg-muted/40 border-dashed">
+                  <CardContent className="py-3 text-xs text-muted-foreground space-y-1">
+                    <p className="flex items-center justify-between">
+                      <span>Tipo do produto:</span>
+                      <span className="font-medium">
+                        {getTipoProdutoLabel(produtoSelecionado.tipo)}
+                      </span>
+                    </p>
+                    <p className="flex items-center justify-between">
+                      <span>Preço atual cadastrado:</span>
+                      <span className="font-medium">
+                        {formatarMoeda(Number(produtoSelecionado.preco_venda || 0))}
+                      </span>
+                    </p>
+                    <p className="flex items-center justify-between">
+                      <span>Base de custo usada:</span>
+                      <span className="font-medium">
+                        {produtoSelecionado.tipo === 'revenda'
+                          ? 'Custo de compra informado'
+                          : fichaTecnica
+                          ? 'Ficha técnica cadastrada'
+                          : 'Aguardando ficha técnica'}
+                      </span>
+                    </p>
+                    {Number(produtoSelecionado.preco_venda || 0) === 0 && (
+                      <p className="mt-1 text-warning">
+                        Este produto ainda não tem preço de venda cadastrado. Use a simulação para definir um preço inicial.
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+            </CardContent>
+          </Card>
 
       {calculos && (
         <>
@@ -364,40 +446,57 @@ export default function Precificacao() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                {/* Ingredientes ou Custo de Compra */}
                 <div className="flex items-center gap-3">
                   <div className="p-2 rounded-lg bg-destructive/10">
                     <DollarSign className="text-destructive" size={20} />
                   </div>
                   <div>
-                    <p className="text-xs text-muted-foreground">Ingredientes</p>
+                    <p className="text-xs text-muted-foreground">
+                      {produtoSelecionado?.tipo === 'revenda' ? 'Custo de Compra' : 'Ingredientes'}
+                    </p>
                     <p className="text-lg font-bold text-destructive">{formatarMoeda(calculos.custoProducaoBase)}</p>
                   </div>
                 </div>
-                
-                {calculos.custoMaoDeObra > 0 && (
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-warning/10">
-                      <Clock className="text-warning" size={20} />
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Mão de Obra</p>
-                      <p className="text-lg font-bold">{formatarMoeda(calculos.custoMaoDeObra)}</p>
-                    </div>
-                  </div>
-                )}
-                
+
+                {/* Embalagens */}
                 {calculos.custoEmbalagem > 0 && (
                   <div className="flex items-center gap-3">
                     <div className="p-2 rounded-lg bg-muted">
                       <PackageOpen className="text-muted-foreground" size={20} />
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground">Embalagem</p>
+                      <p className="text-xs text-muted-foreground">Embalagens</p>
                       <p className="text-lg font-bold">{formatarMoeda(calculos.custoEmbalagem)}</p>
                     </div>
                   </div>
                 )}
-                
+
+                {/* Tempo de produção (apenas produtos produzidos; revenda não exibe) */}
+                {calculos.custoMaoDeObra > 0 && (() => {
+                  const tempoMin = fichaTecnica ? Number((fichaTecnica as any).produtos?.tempo_producao ?? (fichaTecnica as any).tempo_producao ?? 0) : 0;
+                  const rend = produtoSelecionado?.rendimento || 1;
+                  return (
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 rounded-lg bg-warning/10">
+                        <Clock className="text-warning" size={20} />
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground">Tempo de produção</p>
+                        <p className="text-lg font-bold">{formatarMoeda(calculos.custoMaoDeObra)}</p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          {tempoMin} min × {formatarMoeda(custoMinutoCalc)}/min
+                          {rend > 1 ? ` ÷ ${rend} un` : ''}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground/80 mt-0.5">
+                          Tempo da ficha técnica × custo por minuto da produção.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Custo Total */}
                 <div className="flex items-center gap-3">
                   <div className="p-2 rounded-lg bg-primary/10">
                     <Calculator className="text-primary" size={20} />
@@ -419,9 +518,8 @@ export default function Precificacao() {
                 <strong>Custo fixo médio por unidade:</strong> {formatarMoeda(calculos.custoFixoPorUnidade)}
               </p>
               <p className="text-sm text-muted-foreground">
-                Este valor representa uma média mensal dos custos fixos. 
-                Produtos baratos não precisam absorver esse valor individualmente. 
-                O equilíbrio acontece pelo volume e pelo mix de vendas.
+                Este valor é uma média dos seus custos fixos (aluguel, contas, etc.) dividido pela quantidade média vendida.
+                Produtos baratos não precisam absorver tudo sozinhos — o equilíbrio vem do volume e do mix de vendas.
               </p>
               <div className="flex items-center gap-3 pt-1">
                 <Switch
@@ -432,6 +530,9 @@ export default function Precificacao() {
                   Incluir custo fixo médio por unidade na simulação
                 </Label>
               </div>
+              <p className="text-xs text-muted-foreground">
+                Ativado: o preço ajuda a cobrir também aluguel, contas e demais custos fixos. Desativado: você vê apenas o custo direto da venda.
+              </p>
               {incluirCustoFixo && (
                 <p className="text-xs text-success">
                   ✅ Custo fixo de {formatarMoeda(calculos.custoFixoPorUnidade)} incluído no cálculo de lucro.
@@ -499,7 +600,7 @@ export default function Precificacao() {
                 Quanto você quer lucrar?
               </CardTitle>
               <CardDescription>
-                Defina o lucro desejado em valor ou percentual — os campos se atualizam automaticamente
+                Defina o lucro desejado em valor ou em percentual. Você pode preencher <strong>apenas um</strong> deles — o outro é calculado automaticamente.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -507,6 +608,9 @@ export default function Precificacao() {
                 <div>
                   <Label className="input-label">Lucro por unidade (R$)</Label>
                   <InputMoeda value={lucroDesejadoReais} onChange={handleLucroReaisChange} className="bg-background" />
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Quanto você quer que sobre por unidade vendida, já depois de pagar custos e taxas.
+                  </p>
                 </div>
                 <div>
                   <Label className="input-label">Margem desejada (%)</Label>
@@ -521,11 +625,14 @@ export default function Precificacao() {
                     />
                     <span className="text-muted-foreground">%</span>
                   </div>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Percentual do preço que você quer que vire lucro. Se mudar aqui, o lucro em reais é atualizado.
+                  </p>
                 </div>
                 
                 {precoSugerido > 0 && calculos.precoSugerido && (
                   <div className="p-4 bg-primary/10 rounded-lg">
-                    <p className="text-sm text-muted-foreground">Preço Sugerido</p>
+                    <p className="text-sm text-muted-foreground">Preço sugerido (com base no lucro/margem desejados)</p>
                     <p className="text-2xl font-bold text-primary">{formatarMoeda(precoSugerido)}</p>
                     <p className="text-sm text-muted-foreground">
                       Margem: {formatarPorcentagem(calculos.precoSugerido.margemLiquida)}
@@ -544,10 +651,10 @@ export default function Precificacao() {
             <CardContent>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                 <div>
-                  <Label className="input-label">Preço para Simulação</Label>
+                  <Label className="input-label">Preço para simular</Label>
                   <InputMoeda value={precoSimulado} onChange={setPrecoSimulado} className="bg-background" />
                   <p className="text-xs text-muted-foreground mt-2">
-                    Veja o impacto do aumento ou redução do preço no seu lucro por venda.
+                    Digite um preço para comparar com o atual e veja o impacto no lucro por venda.
                   </p>
                 </div>
               </div>

@@ -55,7 +55,7 @@ export function useFaturamento(mesReferencia: Date = new Date()) {
           debito: dados.debito ?? 0,
           dinheiro: dados.dinheiro ?? 0,
           pix: dados.pix ?? 0,
-        }, { onConflict: 'data' })
+        }, { onConflict: 'user_id,data' })
         .select()
         .single();
       
@@ -64,11 +64,13 @@ export function useFaturamento(mesReferencia: Date = new Date()) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['faturamento-diario'] });
-      toast.success('Faturamento salvo!');
+      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
+      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      toast.success('Salvo com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao salvar faturamento:', error);
-      toast.error('Erro ao salvar faturamento');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -101,11 +103,13 @@ export function useFaturamento(mesReferencia: Date = new Date()) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['faturamento-diario'] });
-      toast.success('Faturamento atualizado!');
+      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
+      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      toast.success('Alterações atualizadas');
     },
     onError: (error) => {
       console.error('Erro ao atualizar faturamento:', error);
-      toast.error('Erro ao atualizar faturamento');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -120,11 +124,13 @@ export function useFaturamento(mesReferencia: Date = new Date()) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['faturamento-diario'] });
-      toast.success('Faturamento removido!');
+      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
+      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao remover faturamento:', error);
-      toast.error('Erro ao remover faturamento');
+      toast.error('Não foi possível excluir. Tente novamente.');
     },
   });
 

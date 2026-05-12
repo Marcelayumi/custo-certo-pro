@@ -50,11 +50,11 @@ export function useProdutos() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['produtos'] });
-      toast.success('Produto adicionado com sucesso!');
+      toast.success('Salvo com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao adicionar produto:', error);
-      toast.error('Erro ao adicionar produto');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -72,11 +72,11 @@ export function useProdutos() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['produtos'] });
-      toast.success('Produto atualizado com sucesso!');
+      toast.success('Alterações atualizadas');
     },
     onError: (error) => {
       console.error('Erro ao atualizar produto:', error);
-      toast.error('Erro ao atualizar produto');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 
@@ -92,11 +92,11 @@ export function useProdutos() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['produtos'] });
       queryClient.invalidateQueries({ queryKey: ['fichas-tecnicas'] });
-      toast.success('Produto removido com sucesso!');
+      toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao remover produto:', error);
-      toast.error('Erro ao remover produto');
+      toast.error('Não foi possível excluir. Tente novamente.');
     },
   });
 

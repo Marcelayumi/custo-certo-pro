@@ -42,6 +42,28 @@ export function gerarId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substr(2);
 }
 
+/**
+ * Formata nome para exibição: trim + primeira letra maiúscula de cada palavra.
+ * Não altera o dado salvo; use apenas na interface para exibir de forma consistente.
+ * Ex.: "acai" → "Acai", "AMENDOIM" → "Amendoim"
+ */
+export function formatarNomeExibicao(nome: string): string {
+  if (!nome || typeof nome !== 'string') return '';
+  const trimmed = nome.trim().replace(/\s+/g, ' ');
+  if (!trimmed) return '';
+  return trimmed
+    .split(' ')
+    .map((parte) => {
+      if (!parte) return parte;
+      if (parte.startsWith('(')) {
+        const dentro = parte.slice(1);
+        return dentro ? '(' + dentro.charAt(0).toUpperCase() + dentro.slice(1).toLowerCase() : parte;
+      }
+      return parte.charAt(0).toUpperCase() + parte.slice(1).toLowerCase();
+    })
+    .join(' ');
+}
+
 export function calcularCustoUnitario(custoEmbalagem: number, quantidadeEmbalagem: number): number {
   if (quantidadeEmbalagem === 0) return 0;
   return custoEmbalagem / quantidadeEmbalagem;

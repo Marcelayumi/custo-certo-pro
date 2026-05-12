@@ -73,7 +73,7 @@ export function useConfiguracoesNegocio() {
     },
     onError: (error) => {
       console.error('Erro ao atualizar configurações:', error);
-      toast.error('Erro ao atualizar configurações');
+      toast.error('Não foi possível salvar. Tente novamente.');
     },
   });
 

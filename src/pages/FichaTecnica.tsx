@@ -37,6 +37,9 @@ export default function FichaTecnica() {
   const [alterado, setAlterado] = useState(false);
   const [dialogAberto, setDialogAberto] = useState(false);
   const [busca, setBusca] = useState('');
+  const [modoSemProduto, setModoSemProduto] = useState(false);
+  const [tituloTemporario, setTituloTemporario] = useState('');
+  const [tempoProducaoMin, setTempoProducaoMin] = useState<number>(0);
 
   // Separar ingredientes e embalagens
   const ingredientesPuros = useMemo(() => 
@@ -93,6 +96,7 @@ export default function FichaTecnica() {
         // Separar itens de ingredientes e embalagens
         const itensIngredientes: ItemForm[] = [];
         const itensEmbalagens: EmbalagemSelecionada[] = [];
+        setTempoProducaoMin(Number((fichaExistente as any).produtos?.tempo_producao ?? (fichaExistente as any).tempo_producao ?? 0));
         
         fichaExistente.itens_ficha_tecnica.forEach(item => {
           const ing = ingredientes.find(i => i.id === item.ingrediente_id);
@@ -115,6 +119,7 @@ export default function FichaTecnica() {
       } else {
         setItens([]);
         setEmbalagensSelecionadas([]);
+        setTempoProducaoMin(0);
       }
       setAlterado(false);
       setDialogAberto(true);
@@ -209,10 +214,12 @@ export default function FichaTecnica() {
       })),
     ];
     
+    const tempoMinutos = Math.max(0, Math.floor(Number(tempoProducaoMin) || 0));
     salvar({
       produto_id: produtoSelecionadoId,
       itens: todosItens,
       custo_embalagem: custoEmbalagem,
+      tempo_producao: tempoMinutos,
     });
     
     setAlterado(false);
@@ -221,7 +228,17 @@ export default function FichaTecnica() {
   };
 
   const abrirFicha = (produtoId: string) => {
+    setModoSemProduto(false);
     setProdutoSelecionadoId(produtoId);
+  };
+
+  const abrirFichaSemProduto = () => {
+    setModoSemProduto(true);
+    setProdutoSelecionadoId('');
+    setItens([]);
+    setEmbalagensSelecionadas([]);
+    setAlterado(false);
+    setDialogAberto(true);
   };
 
   const fecharDialog = () => {
@@ -230,6 +247,8 @@ export default function FichaTecnica() {
     setItens([]);
     setEmbalagensSelecionadas([]);
     setAlterado(false);
+    setModoSemProduto(false);
+    setTituloTemporario('');
   };
 
   const renderFichaCard = (produto: any) => {
@@ -273,9 +292,9 @@ export default function FichaTecnica() {
         <EmptyState
           icon={Package}
           titulo="Nenhum produto para ficha técnica"
-          descricao="Cadastre produtos do tipo 'produzido unitário' ou 'receita' para criar fichas técnicas. Produtos de revenda não precisam de ficha."
+          descricao="Cadastre produtos do tipo produzido (unitário ou receita) para poder criar fichas técnicas. Produtos de revenda não precisam de ficha."
           acao={{
-            label: 'Cadastrar Produtos',
+            label: 'Ir para Produtos',
             onClick: () => navigate('/produtos'),
           }}
         />
@@ -291,8 +310,12 @@ export default function FichaTecnica() {
 
       {/* Seletor de Produto para criar nova ficha */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between gap-4">
           <CardTitle className="text-lg">Criar ou Editar Ficha Técnica</CardTitle>
+          <Button variant="outline" size="sm" onClick={abrirFichaSemProduto}>
+            <Plus size={16} className="mr-2" />
+            Nova ficha técnica
+          </Button>
         </CardHeader>
         <CardContent>
           <Select value="" onValueChange={(id) => abrirFicha(id)}>
@@ -382,8 +405,15 @@ export default function FichaTecnica() {
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center justify-between">
-              <span>Ficha Técnica: {produtoSelecionado?.nome}</span>
-              <Button onClick={handleSalvar} disabled={!alterado || salvando} size="sm">
+              <span>
+                Ficha Técnica:{' '}
+                {produtoSelecionado?.nome || tituloTemporario || 'Nova Ficha Técnica'}
+              </span>
+              <Button
+                onClick={handleSalvar}
+                disabled={!alterado || salvando || !produtoSelecionadoId}
+                size="sm"
+              >
                 <Save size={16} className="mr-2" />
                 {salvando ? 'Salvando...' : 'Salvar'}
               </Button>
@@ -391,6 +421,57 @@ export default function FichaTecnica() {
           </DialogHeader>
           
           <div className="space-y-6 py-4">
+            {/* Modo sem produto: permitir nome temporário e seleção futura de produto */}
+            {!produtoSelecionado && (
+              <Card className="bg-muted/20">
+                <CardContent className="py-4 space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Você pode montar a ficha técnica antes de vincular a um produto. Para salvar
+                    de forma definitiva, selecione o produto quando ele estiver cadastrado.
+                  </p>
+                  <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)]">
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground mb-1">
+                        Nome da ficha (opcional)
+                      </p>
+                      <Input
+                        placeholder="Ex: Base de Açaí 1L"
+                        value={tituloTemporario}
+                        onChange={(e) => setTituloTemporario(e.target.value)}
+                        className="bg-background"
+                      />
+                    </div>
+                    {produtosComFicha.length > 0 && (
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground mb-1">
+                          Vincular a um produto
+                        </p>
+                        <Select
+                          value={produtoSelecionadoId}
+                          onValueChange={(id) => setProdutoSelecionadoId(id)}
+                        >
+                          <SelectTrigger className="bg-background">
+                            <SelectValue placeholder="Selecione quando estiver pronto para salvar" />
+                          </SelectTrigger>
+                          <SelectContent className="bg-popover border shadow-lg">
+                            {produtosComFicha.map((produto) => (
+                              <SelectItem key={produto.id} value={produto.id}>
+                                <div className="flex items-center gap-2">
+                                  <span>{produto.nome}</span>
+                                  <Badge variant="outline" className="text-xs">
+                                    {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
+                                  </Badge>
+                                </div>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
             {/* Info do Produto */}
             {produtoSelecionado?.tipo === 'receita' && (
               <Card className="bg-muted/30">
@@ -403,6 +484,33 @@ export default function FichaTecnica() {
                 </CardContent>
               </Card>
             )}
+
+            {/* Tempo de produção da receita */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Tempo de produção</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <p className="text-xs text-muted-foreground">
+                  Quanto tempo, em média, você leva para produzir essa receita do início ao fim.
+                </p>
+                <div className="flex items-center gap-2 max-w-xs">
+                  <Input
+                    type="number"
+                    min={0}
+                    value={tempoProducaoMin || ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setTempoProducaoMin(Number.isNaN(v) ? 0 : v);
+                      setAlterado(true);
+                    }}
+                    className="bg-background"
+                    placeholder="Ex: 45"
+                  />
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">minutos</span>
+                </div>
+              </CardContent>
+            </Card>
 
             {/* Lista de Ingredientes */}
             <Card>
@@ -581,6 +689,13 @@ export default function FichaTecnica() {
                   <span className="text-muted-foreground">Total da Receita</span>
                   <span className="font-semibold">{formatarMoeda(custoTotalReceita)}</span>
                 </div>
+
+                {tempoProducaoMin > 0 && (
+                  <div className="flex justify-between items-center text-sm">
+                    <span className="text-muted-foreground">Tempo de produção (estimado)</span>
+                    <span className="font-medium">{tempoProducaoMin} min</span>
+                  </div>
+                )}
 
                 {rendimento > 1 && (
                   <div className="flex justify-between items-center text-sm">
