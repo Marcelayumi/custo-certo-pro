@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
+import { useDashboard } from '@/hooks/useDashboard';
 import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent, Info, Pencil, BarChart3, ChevronDown, ChevronUp } from 'lucide-react';
-import { useProdutos } from '@/hooks/useProdutos';
-import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
+import { useProductCatalog } from '@/hooks/useProductCatalog';
 import { useCustosFixos, useConfiguracoes } from '@/hooks/useCustos';
 import { useRelatorioTodosMeses, type RelatorioMensalItem } from '@/hooks/useRelatorioTodosMeses';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,8 +16,15 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { format } from 'date-fns';
+import { format, parse } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+
+function num(v: string | number | undefined | null): number {
+  if (v === null || v === undefined) return 0;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
 
 interface ProdutoAnalisado {
   id: string;
@@ -125,8 +132,27 @@ function DetalheRelatorioMensal({ r }: { r: RelatorioMensalItem }) {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { produtos, isLoading: loadingProdutos } = useProdutos();
-  const { fichas, isLoading: loadingFichas } = useFichasTecnicas();
+  const mesDashboard = useMemo(() => format(new Date(), 'yyyy-MM'), []);
+  const {
+    data: dashApi,
+    isLoading: loadingDash,
+    error: dashError,
+    errorMessage: dashErrorMessage,
+    isOffline,
+    dataSource: dashDataSource,
+    refetch,
+  } = useDashboard(mesDashboard);
+  const useApiKpi = dashDataSource === 'api' && !!dashApi;
+
+  const {
+    produtos,
+    fichas,
+    isLoading: loadingCatalog,
+    dataSource: productsDataSource,
+    isOffline: productsOffline,
+    errorMessage: productsErrorMessage,
+    refetch: refetchProducts,
+  } = useProductCatalog('dashboard');
   const { totalCustosFixos, isLoading: loadingCustos } = useCustosFixos();
   const { vendasMensais } = useConfiguracoes();
   const { relatorioPorMes, isLoading: loadingRelatorio } = useRelatorioTodosMeses();
@@ -143,7 +169,9 @@ export default function Dashboard() {
       if (produto.tipo === 'revenda') {
         custoProducao = Number(produto.custo_compra || 0);
       } else {
-        const ficha = produto.fichas_tecnicas?.[0];
+        const ficha =
+          produto.fichas_tecnicas?.[0] ??
+          fichas.find((f) => f.produto_id === produto.id);
         if (ficha) {
           const rendimento = produto.rendimento || 1;
           custoProducao = Number(ficha.custo_total) / rendimento;
@@ -211,12 +239,45 @@ export default function Dashboard() {
     [produtosAnalisados]
   );
 
+  const maisLucrativoDisplay = useMemo(() => {
+    if (useApiKpi && dashApi!.produtosMaisLucrativos?.length) {
+      const p = dashApi!.produtosMaisLucrativos[0];
+      return {
+        id: p.id,
+        nome: p.nome,
+        lucroLiquido: num(p.lucroLiquido),
+        margemLiquida: num(p.margemLiquidaPercentual),
+        emRisco: false,
+      };
+    }
+    return resumo.maisLucrativo;
+  }, [useApiKpi, dashApi, resumo.maisLucrativo]);
+
+  const menosLucrativoDisplay = useMemo(() => {
+    if (useApiKpi && dashApi!.produtosEmRisco?.length) {
+      const p = dashApi!.produtosEmRisco[0];
+      return {
+        id: p.id,
+        nome: p.nome,
+        lucroLiquido: num(p.lucroLiquido),
+        margemLiquida: num(p.margemLiquidaPercentual),
+        emRisco: true,
+      };
+    }
+    return resumo.menosLucrativo;
+  }, [useApiKpi, dashApi, resumo.menosLucrativo]);
+
   const ultimoRelatorio = useMemo(() => {
     if (!relatorioPorMes || relatorioPorMes.length === 0) return null;
     return relatorioPorMes[0];
   }, [relatorioPorMes]);
 
-  const isLoading = loadingProdutos || loadingFichas || loadingCustos;
+  const isLoading = loadingCatalog || loadingCustos || loadingDash;
+
+  const kpiTotalProdutos = useApiKpi ? dashApi!.quantidadeProdutos : resumo.totalProdutos;
+  const kpiResultadoMes = useApiKpi ? num(dashApi!.resultadoOperacional) : ultimoRelatorio?.resultado ?? 0;
+  const kpiMargemMedia = useApiKpi ? num(dashApi!.margemMediaProdutos) : resumo.margemMedia;
+  const kpiEmRisco = useApiKpi ? dashApi!.quantidadeProdutosEmRisco : resumo.emRisco;
 
   if (isLoading) {
     return (
@@ -250,7 +311,41 @@ export default function Dashboard() {
   return (
     <TooltipProvider>
       <div className="space-y-6 animate-fade-in">
-        <h1 className="page-header">Dashboard</h1>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <h1 className="page-header mb-0">Dashboard</h1>
+          {dashDataSource === 'api' && (
+            <Badge variant="outline" className="w-fit border-success/40 text-success">
+              KPIs financeiros: API Java
+            </Badge>
+          )}
+          {dashDataSource === 'fallback' && !loadingDash && (
+            <Badge variant="outline" className="w-fit border-warning/50 text-warning">
+              KPIs financeiros: cálculo local (Supabase)
+            </Badge>
+          )}
+          {productsDataSource === 'api' && (
+            <Badge variant="outline" className="w-fit border-success/40 text-success">
+              Catálogo produtos: API Java
+            </Badge>
+          )}
+          {productsDataSource === 'supabase' && (
+            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
+              Catálogo produtos: Supabase
+            </Badge>
+          )}
+        </div>
+
+        {productsOffline && productsErrorMessage && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-sm">
+            <div className="flex items-start gap-2 flex-1">
+              <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
+              <p className="text-destructive">{productsErrorMessage}</p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => refetchProducts()}>
+              Recarregar produtos
+            </Button>
+          </div>
+        )}
 
         {/* Orientação inicial — ordem ideal de uso */}
         <Collapsible defaultOpen={false}>
@@ -277,7 +372,33 @@ export default function Dashboard() {
           </Alert>
         </Collapsible>
 
-        {/* Cards de Resumo */}
+        {isOffline && (
+          <Alert variant="destructive" className="border-destructive/50">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertDescription className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <span>
+                {dashErrorMessage ??
+                  'Não foi possível carregar os dados do servidor. Os cards usam o cálculo local (Supabase) enquanto isso.'}
+              </span>
+              <Button type="button" variant="outline" size="sm" className="shrink-0 border-destructive/40" onClick={() => refetch()}>
+                Tentar novamente
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {useApiKpi && dashApi!.avisos.length > 0 && (
+          <Alert className="bg-amber-500/10 border-amber-500/30">
+            <Info className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+            <AlertDescription>
+              <ul className="list-disc list-inside text-sm text-muted-foreground space-y-0.5">
+                {dashApi!.avisos.map((a) => (
+                  <li key={a}>{a}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Card 
             className="cursor-pointer transition-all hover:border-primary/50 hover:shadow-md"
@@ -290,26 +411,29 @@ export default function Dashboard() {
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Total de Produtos</p>
-                  <p className="text-2xl font-bold">{resumo.totalProdutos}</p>
+                  <p className="text-2xl font-bold">{kpiTotalProdutos}</p>
                 </div>
               </div>
             </CardContent>
           </Card>
 
-          {ultimoRelatorio ? (
+          {useApiKpi || ultimoRelatorio ? (
             <Card>
               <CardContent className="pt-6">
                 <div className="flex items-center gap-3">
-                  <div className={`p-2 rounded-lg ${ultimoRelatorio.resultado >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
-                    <DollarSign className={ultimoRelatorio.resultado >= 0 ? 'text-success' : 'text-destructive'} size={20} />
+                  <div className={`p-2 rounded-lg ${kpiResultadoMes >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
+                    <DollarSign className={kpiResultadoMes >= 0 ? 'text-success' : 'text-destructive'} size={20} />
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Resultado do mês</p>
-                    <p className={`text-2xl font-bold ${ultimoRelatorio.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
-                      {formatarMoeda(ultimoRelatorio.resultado)}
+                    <p className={`text-2xl font-bold ${kpiResultadoMes >= 0 ? 'text-success' : 'text-destructive'}`}>
+                      {formatarMoeda(kpiResultadoMes)}
                     </p>
                     <p className="text-[10px] text-muted-foreground leading-tight">
-                      Referente a {format(ultimoRelatorio.mes, 'MMMM yyyy', { locale: ptBR })}
+                      Referente a{' '}
+                      {useApiKpi
+                        ? format(parse(`${dashApi!.mes}-01`, 'yyyy-MM-dd', new Date()), 'MMMM yyyy', { locale: ptBR })
+                        : format(ultimoRelatorio!.mes, 'MMMM yyyy', { locale: ptBR })}
                     </p>
                   </div>
                 </div>
@@ -353,7 +477,7 @@ export default function Dashboard() {
                       </TooltipContent>
                     </Tooltip>
                   </div>
-                  <p className="text-2xl font-bold">{formatarPorcentagem(resumo.margemMedia)}</p>
+                  <p className="text-2xl font-bold">{formatarPorcentagem(kpiMargemMedia)}</p>
                   <p className="text-[10px] text-muted-foreground leading-tight">
                     Visão geral da margem do seu negócio
                   </p>
@@ -364,17 +488,17 @@ export default function Dashboard() {
 
           {/* Card Em Risco com texto educativo */}
           <Card 
-            className={`cursor-pointer transition-all hover:shadow-md ${resumo.emRisco > 0 ? 'border-destructive/50 hover:border-destructive' : 'hover:border-primary/50'}`}
-            onClick={() => resumo.emRisco > 0 && setDialogAberto('risco')}
+            className={`cursor-pointer transition-all hover:shadow-md ${kpiEmRisco > 0 ? 'border-destructive/50 hover:border-destructive' : 'hover:border-primary/50'}`}
+            onClick={() => kpiEmRisco > 0 && setDialogAberto('risco')}
           >
             <CardContent className="pt-6">
               <div className="flex items-center gap-3">
-                <div className={`p-2 rounded-lg ${resumo.emRisco > 0 ? 'bg-destructive/20' : 'bg-muted'}`}>
-                  <AlertTriangle className={resumo.emRisco > 0 ? 'text-destructive' : 'text-muted-foreground'} size={20} />
+                <div className={`p-2 rounded-lg ${kpiEmRisco > 0 ? 'bg-destructive/20' : 'bg-muted'}`}>
+                  <AlertTriangle className={kpiEmRisco > 0 ? 'text-destructive' : 'text-muted-foreground'} size={20} />
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Em Risco</p>
-                  <p className="text-2xl font-bold">{resumo.emRisco} produtos</p>
+                  <p className="text-2xl font-bold">{kpiEmRisco} produtos</p>
                   <p className="text-[10px] text-muted-foreground leading-tight">
                     Preço abaixo do custo fixo médio ou margem líquida inferior a 10%
                   </p>
@@ -387,9 +511,23 @@ export default function Dashboard() {
         {/* Tooltip sobre margens */}
         <Alert className="bg-muted/30 border-muted">
           <Info className="h-4 w-4" />
-          <AlertDescription className="text-xs text-muted-foreground">
-            As margens exibidas consideram o custo fixo médio por unidade, calculado a partir da média mensal de vendas.
-            Produtos de baixo valor podem parecer negativos isoladamente, mas o equilíbrio costuma acontecer no volume total e no mix de vendas.
+          <AlertDescription className="text-xs text-muted-foreground space-y-2">
+            <p>
+              As margens exibidas consideram o custo fixo médio por unidade, calculado a partir da média mensal de vendas.
+              Produtos de baixo valor podem parecer negativos isoladamente, mas o equilíbrio costuma acontecer no volume total e no mix de vendas.
+            </p>
+            {useApiKpi && (
+              <p className="flex flex-wrap gap-x-3 gap-y-1 pt-1 border-t border-muted/50">
+                <span className="font-medium text-foreground/80">Dados do mês (API):</span>
+                <span>Faturamento: {formatarMoeda(num(dashApi!.faturamentoTotal))}</span>
+                <span>Meta: {formatarMoeda(num(dashApi!.metaMensal))}</span>
+                <span>% meta: {formatarPorcentagem(num(dashApi!.percentualMeta))}</span>
+                <span>Projeção: {formatarMoeda(num(dashApi!.projecaoFaturamento))}</span>
+                <span>Custos fixos (efetivos): {formatarMoeda(num(dashApi!.totalCustosFixosEfetivos))}</span>
+                <span>Despesas variáveis: {formatarMoeda(num(dashApi!.totalDespesasVariaveis))}</span>
+                <span>Margem operacional: {formatarPorcentagem(num(dashApi!.margemOperacionalPercentual))}</span>
+              </p>
+            )}
           </AlertDescription>
         </Alert>
 
@@ -401,15 +539,15 @@ export default function Dashboard() {
                 <>Seu mês está no vermelho e há {produtosEmRisco.length} produto(s) em risco. Comece revisando preços e custos na tela de precificação.</>
               )}
               {(!ultimoRelatorio || ultimoRelatorio.resultado >= 0) && produtosEmRisco.length > 0 && (
-                <>Você tem {produtosEmRisco.length} produto(s) com risco de prejuízo. Vale revisar preços ou reduzir custos desses itens.</>
+                <>Você tem {kpiEmRisco > 0 ? kpiEmRisco : produtosEmRisco.length} produto(s) com risco de prejuízo. Vale revisar preços ou reduzir custos desses itens.</>
               )}
               {ultimoRelatorio && ultimoRelatorio.resultado < 0 && produtosEmRisco.length === 0 && (
                 <>O resultado do mês está negativo. Veja se é possível cortar alguns custos fixos/variáveis e ajustar preços de produtos com menor margem.</>
               )}
-              {(!ultimoRelatorio || ultimoRelatorio.resultado >= 0) && produtosEmRisco.length === 0 && resumo.maisLucrativo && (
-                <>Seu produto mais lucrativo hoje é "{resumo.maisLucrativo.nome}". Considere priorizar as vendas dele e de itens com margem parecida.</>
+              {(!ultimoRelatorio || ultimoRelatorio.resultado >= 0) && produtosEmRisco.length === 0 && maisLucrativoDisplay && (
+                <>Seu produto mais lucrativo hoje é "{maisLucrativoDisplay.nome}". Considere priorizar as vendas dele e de itens com margem parecida.</>
               )}
-              {!ultimoRelatorio && produtosEmRisco.length === 0 && !resumo.maisLucrativo && (
+              {!ultimoRelatorio && produtosEmRisco.length === 0 && !maisLucrativoDisplay && (
                 <>Use os dados acima como guia para ajustar custos, preços e foco de vendas ao longo do mês.</>
               )}
             </p>
@@ -417,6 +555,7 @@ export default function Dashboard() {
         </Card>
 
         {/* Link para ajustar média de vendas */}
+        <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="ghost"
           size="sm"
@@ -426,10 +565,16 @@ export default function Dashboard() {
           <Pencil size={14} className="mr-2" />
           Ajustar média de vendas usada nos cálculos
         </Button>
+        {useApiKpi && (
+          <Button variant="ghost" size="sm" className="text-muted-foreground" type="button" onClick={() => refetch()}>
+            Atualizar dados do servidor
+          </Button>
+        )}
+        </div>
 
         {/* Destaques */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {resumo.maisLucrativo && (
+          {maisLucrativoDisplay && (
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
@@ -440,45 +585,45 @@ export default function Dashboard() {
               <CardContent>
                 <div className="flex justify-between items-center">
                   <div>
-                    <p className="font-semibold text-lg">{resumo.maisLucrativo.nome}</p>
+                    <p className="font-semibold text-lg">{maisLucrativoDisplay.nome}</p>
                     <p className="text-sm text-muted-foreground">
-                      Lucro: {formatarMoeda(resumo.maisLucrativo.lucroLiquido)} ({formatarPorcentagem(resumo.maisLucrativo.margemLiquida)})
+                      Lucro: {formatarMoeda(maisLucrativoDisplay.lucroLiquido)} ({formatarPorcentagem(maisLucrativoDisplay.margemLiquida)})
                     </p>
                   </div>
-                  <Badge className="bg-success">{formatarMoeda(resumo.maisLucrativo.lucroLiquido)}/un</Badge>
+                  <Badge className="bg-success">{formatarMoeda(maisLucrativoDisplay.lucroLiquido)}/un</Badge>
                 </div>
               </CardContent>
             </Card>
           )}
 
-          {resumo.menosLucrativo && resumo.maisLucrativo?.id !== resumo.menosLucrativo?.id && (
-            <Card className={resumo.menosLucrativo.emRisco ? 'border-destructive/50' : ''}>
+          {menosLucrativoDisplay && maisLucrativoDisplay?.id !== menosLucrativoDisplay?.id && (
+            <Card className={menosLucrativoDisplay.emRisco ? 'border-destructive/50' : ''}>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
-                  <TrendingDown className={resumo.menosLucrativo.emRisco ? 'text-destructive' : 'text-warning'} size={18} />
+                  <TrendingDown className={menosLucrativoDisplay.emRisco ? 'text-destructive' : 'text-warning'} size={18} />
                   Produto com Menor Margem
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex justify-between items-center">
                   <div>
-                    <p className="font-semibold text-lg">{resumo.menosLucrativo.nome}</p>
+                    <p className="font-semibold text-lg">{menosLucrativoDisplay.nome}</p>
                     <p className="text-sm text-muted-foreground">
-                      Lucro: {formatarMoeda(resumo.menosLucrativo.lucroLiquido)} ({formatarPorcentagem(resumo.menosLucrativo.margemLiquida)})
+                      Lucro: {formatarMoeda(menosLucrativoDisplay.lucroLiquido)} ({formatarPorcentagem(menosLucrativoDisplay.margemLiquida)})
                     </p>
-                    {resumo.menosLucrativo.margemLiquida < 0 && (
+                    {menosLucrativoDisplay.margemLiquida < 0 && (
                       <p className="text-[11px] text-destructive mt-1">
                         Este produto está dando prejuízo. Vale revisar o preço de venda e os custos.
                       </p>
                     )}
-                    {resumo.menosLucrativo.margemLiquida >= 0 && resumo.menosLucrativo.margemLiquida < 10 && (
+                    {menosLucrativoDisplay.margemLiquida >= 0 && menosLucrativoDisplay.margemLiquida < 10 && (
                       <p className="text-[11px] text-warning mt-1">
                         Margem muito apertada. Considere ajustar preço ou reduzir custos.
                       </p>
                     )}
                   </div>
-                  <Badge variant={resumo.menosLucrativo.emRisco ? 'destructive' : 'outline'}>
-                    {formatarMoeda(resumo.menosLucrativo.lucroLiquido)}/un
+                  <Badge variant={menosLucrativoDisplay.emRisco ? 'destructive' : 'outline'}>
+                    {formatarMoeda(menosLucrativoDisplay.lucroLiquido)}/un
                   </Badge>
                 </div>
               </CardContent>

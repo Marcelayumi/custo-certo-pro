@@ -1,0 +1,38 @@
+package com.custocerto.application.dto;
+
+import com.custocerto.domain.model.CategoriaProduto;
+import com.custocerto.domain.model.TipoProduto;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+
+public record ProdutoCreateRequest(
+        @Size(max = 300)
+        String nome,
+
+        @NotNull
+        TipoProduto tipo,
+
+        @NotNull
+        @DecimalMin(value = "0", inclusive = true)
+        BigDecimal precoVenda,
+
+        BigDecimal custoCompra,
+
+        /**
+         * Reservado para precificação futura; ainda não há coluna no banco.
+         */
+        BigDecimal margemLucro,
+
+        @DecimalMin(value = "1", inclusive = true)
+        BigDecimal rendimento,
+
+        @Min(0)
+        Integer tempoProducaoMinutos,
+
+        CategoriaProduto categoria
+) {
+}

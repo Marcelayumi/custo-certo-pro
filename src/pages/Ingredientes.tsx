@@ -1,6 +1,11 @@
 import { useState, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Carrot, Save, X, Search, ChevronDown, ChevronUp } from 'lucide-react';
-import { useIngredientes } from '@/hooks/useIngredientes';
+import { Plus, Pencil, Trash2, Carrot, Save, X, Search, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
+import {
+  useInsumos,
+  isEmbalagemInsumo,
+  nomeFormularioInsumo,
+  isInsumosApiMode,
+} from '@/hooks/useInsumos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -57,7 +62,20 @@ const formInicial: FormIngrediente = {
 };
 
 export default function Ingredientes() {
-  const { ingredientes, isLoading, adicionar, atualizar, remover, adicionando, atualizando } = useIngredientes();
+  const {
+    insumos: ingredientes,
+    isLoading,
+    adicionar,
+    atualizar,
+    remover,
+    adicionando,
+    atualizando,
+    dataSource: insumosDataSource,
+    isOffline: insumosOffline,
+    errorMessage: insumosErrorMessage,
+    refetch: refetchInsumos,
+  } = useInsumos();
+  const apiMode = isInsumosApiMode();
   const [dialogAberto, setDialogAberto] = useState(false);
   const [ingredienteEditando, setIngredienteEditando] = useState<Ingrediente | null>(null);
   const [ingredienteExcluir, setIngredienteExcluir] = useState<Ingrediente | null>(null);
@@ -66,16 +84,15 @@ export default function Ingredientes() {
   const [expandidoId, setExpandidoId] = useState<string | null>(null);
   const [abaAtiva, setAbaAtiva] = useState<string>('ingredientes');
 
-  // Separar ingredientes de embalagens pelo nome (prefixo [EMB])
   const { listaIngredientes, listaEmbalagens } = useMemo(() => {
     const termo = busca.toLowerCase().trim();
     const filtrados = termo
-      ? ingredientes.filter(ing => ing.nome.toLowerCase().includes(termo))
+      ? ingredientes.filter((ing) => ing.nome.toLowerCase().includes(termo))
       : ingredientes;
-    
+
     return {
-      listaIngredientes: filtrados.filter(i => !i.nome.startsWith('[EMB] ')),
-      listaEmbalagens: filtrados.filter(i => i.nome.startsWith('[EMB] ')),
+      listaIngredientes: filtrados.filter((i) => !isEmbalagemInsumo(i)),
+      listaEmbalagens: filtrados.filter((i) => isEmbalagemInsumo(i)),
     };
   }, [ingredientes, busca]);
 
@@ -87,9 +104,9 @@ export default function Ingredientes() {
 
   const abrirDialogEditar = (ingrediente: Ingrediente) => {
     setIngredienteEditando(ingrediente);
-    const isEmbalagem = ingrediente.nome.startsWith('[EMB] ');
+    const isEmbalagem = isEmbalagemInsumo(ingrediente);
     setForm({
-      nome: isEmbalagem ? ingrediente.nome.replace('[EMB] ', '') : ingrediente.nome,
+      nome: nomeFormularioInsumo(ingrediente.nome),
       unidade_base: ingrediente.unidade_base,
       custo_embalagem: Number(ingrediente.custo_embalagem),
       quantidade_embalagem: Number(ingrediente.quantidade_embalagem),
@@ -101,12 +118,27 @@ export default function Ingredientes() {
   const salvar = () => {
     if (!form.nome.trim() || form.quantidade_embalagem <= 0) return;
 
-    const nomeCompleto = form.categoria === 'embalagem' ? `[EMB] ${form.nome}` : form.nome;
+    const payload = {
+      nome: form.nome.trim(),
+      unidade_base: form.unidade_base,
+      custo_embalagem: form.custo_embalagem,
+      quantidade_embalagem: form.quantidade_embalagem,
+      categoria: form.categoria,
+    };
 
     if (ingredienteEditando) {
-      atualizar({ id: ingredienteEditando.id, nome: nomeCompleto, unidade_base: form.unidade_base, custo_embalagem: form.custo_embalagem, quantidade_embalagem: form.quantidade_embalagem });
+      atualizar({
+        id: ingredienteEditando.id,
+        ...payload,
+        ...(apiMode && 'version' in ingredienteEditando
+          ? {
+              version: (ingredienteEditando as { version?: number | null }).version,
+              ativo: (ingredienteEditando as { ativo?: boolean }).ativo ?? true,
+            }
+          : {}),
+      });
     } else {
-      adicionar({ nome: nomeCompleto, unidade_base: form.unidade_base, custo_embalagem: form.custo_embalagem, quantidade_embalagem: form.quantidade_embalagem });
+      adicionar(payload);
     }
     setDialogAberto(false);
     setForm(formInicial);
@@ -123,10 +155,10 @@ export default function Ingredientes() {
     ? form.custo_embalagem / form.quantidade_embalagem 
     : 0;
 
-  const nomeExibicao = (nome: string) => {
-    if (!nome || !nome.trim()) return '';
-    if (nome.startsWith('[EMB] ')) return '[EMB] ' + formatarNomeExibicao(nome.replace('[EMB] ', ''));
-    return formatarNomeExibicao(nome);
+  const nomeExibicao = (ing: Ingrediente) => {
+    if (!ing.nome?.trim()) return '';
+    const prefix = isEmbalagemInsumo(ing) && !apiMode ? '[EMB] ' : '';
+    return prefix + formatarNomeExibicao(nomeFormularioInsumo(ing.nome));
   };
 
   const renderCard = (ingrediente: Ingrediente) => {
@@ -140,7 +172,7 @@ export default function Ingredientes() {
         <CardContent className="pt-4 pb-3">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-medium truncate">{nomeExibicao(ingrediente.nome)}</p>
+              <p className="font-medium truncate">{nomeExibicao(ingrediente)}</p>
               <p className="text-[11px] text-muted-foreground">
                 {getUnidadeAbreviada(ingrediente.unidade_base)} • {formatarCustoUnitario(Number(ingrediente.custo_unitario))}
               </p>
@@ -212,8 +244,32 @@ export default function Ingredientes() {
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="page-header mb-0">Ingredientes e Embalagens</h1>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+          <h1 className="page-header mb-0">Ingredientes e Embalagens</h1>
+          {insumosDataSource === 'api' && (
+            <Badge variant="outline" className="w-fit border-success/40 text-success">
+              Catálogo: API Java
+            </Badge>
+          )}
+          {insumosDataSource === 'supabase' && (
+            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
+              Catálogo: Supabase
+            </Badge>
+          )}
+        </div>
       </div>
+
+      {insumosOffline && insumosErrorMessage && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-sm">
+          <div className="flex items-start gap-2 flex-1">
+            <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
+            <p className="text-destructive">{insumosErrorMessage}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetchInsumos()}>
+            Recarregar
+          </Button>
+        </div>
+      )}
 
       {ingredientes.length === 0 ? (
         <EmptyState
@@ -400,7 +456,7 @@ export default function Ingredientes() {
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir {ingredienteExcluir?.nome.startsWith('[EMB]') ? 'embalagem' : 'ingrediente'}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Tem certeza que deseja excluir "{ingredienteExcluir ? nomeExibicao(ingredienteExcluir.nome) : ''}"? 
+              Tem certeza que deseja excluir "{ingredienteExcluir ? nomeExibicao(ingredienteExcluir) : ''}"? 
               Esta ação não pode ser desfeita. Se está sendo usado em alguma ficha técnica, a exclusão será bloqueada.
             </AlertDialogDescription>
           </AlertDialogHeader>

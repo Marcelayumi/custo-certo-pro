@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: custo-certo-api
+
+  datasource:
+    url: jdbc:postgresql://localhost:55432/custocerto
+    username: custocerto
+    password: custocerto
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        format_sql: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+
+logging:
+  level:
+    org.hibernate.SQL: WARN
+    org.flywaydb: INFO
+
+# Tenant temporário até autenticação JWT (substituir por subject do token).
+custocerto:
+  mvp:
+    owner-subject: mvp-dev-subject
+    negocio-nome: Negócio MVP Desenvolvimento
+  migracao:
+    enabled: false
+    supabase-url: ${SUPABASE_URL:${VITE_SUPABASE_URL:}}
+    supabase-key: ${SUPABASE_SERVICE_KEY:${SUPABASE_ANON_KEY:${VITE_SUPABASE_PUBLISHABLE_KEY:}}}
+    # Opcional: filtrar snapshot por user_id (multi-tenant Supabase)
+    supabase-user-id:
+    custo-tolerancia-absoluta: 0.05
+    custo-tolerancia-percentual: 0.001

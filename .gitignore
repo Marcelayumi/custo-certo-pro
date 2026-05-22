@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+backend/src/main/resources/application-local.yml
+.env.local
 
 # Editor directories and files
 .vscode/*

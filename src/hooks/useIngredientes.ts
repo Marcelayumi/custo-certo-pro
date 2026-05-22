@@ -2,12 +2,14 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Ingrediente, UnidadeBase } from '@/types';
 import { toast } from 'sonner';
+import { INSUMOS_SUPABASE_QUERY_KEY } from '@/lib/insumos/queryKeys';
+import { FICHAS_TECNICAS_QUERY_KEY } from '@/lib/products/queryKeys';
 
 export function useIngredientes() {
   const queryClient = useQueryClient();
 
   const { data: ingredientes = [], isLoading, error } = useQuery({
-    queryKey: ['ingredientes'],
+    queryKey: INSUMOS_SUPABASE_QUERY_KEY,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('ingredientes')
@@ -40,7 +42,7 @@ export function useIngredientes() {
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
+      queryClient.invalidateQueries({ queryKey: INSUMOS_SUPABASE_QUERY_KEY });
       toast.success('Salvo com sucesso');
     },
     onError: (error) => {
@@ -70,8 +72,8 @@ export function useIngredientes() {
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
-      queryClient.invalidateQueries({ queryKey: ['fichas-tecnicas'] });
+      queryClient.invalidateQueries({ queryKey: INSUMOS_SUPABASE_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: FICHAS_TECNICAS_QUERY_KEY });
       toast.success('Alterações atualizadas');
     },
     onError: (error) => {
@@ -90,7 +92,7 @@ export function useIngredientes() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
+      queryClient.invalidateQueries({ queryKey: INSUMOS_SUPABASE_QUERY_KEY });
       toast.success('Item excluído com sucesso');
     },
     onError: (error) => {

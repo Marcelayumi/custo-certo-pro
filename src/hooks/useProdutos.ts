@@ -2,12 +2,19 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Produto, TipoProduto, ProdutoTaxa } from '@/types';
 import { toast } from 'sonner';
+import {
+  FICHAS_TECNICAS_QUERY_KEY,
+  PRODUCTS_API_QUERY_KEY,
+  PRODUCTS_SUPABASE_QUERY_KEY,
+} from '@/lib/products/queryKeys';
 
-export function useProdutos() {
+export function useProdutos(options?: { enabled?: boolean }) {
   const queryClient = useQueryClient();
+  const enabled = options?.enabled !== false;
 
   const { data: produtos = [], isLoading, error } = useQuery({
-    queryKey: ['produtos'],
+    queryKey: PRODUCTS_SUPABASE_QUERY_KEY,
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('produtos')
@@ -49,7 +56,9 @@ export function useProdutos() {
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['produtos'] });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_SUPABASE_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_API_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: FICHAS_TECNICAS_QUERY_KEY });
       toast.success('Salvo com sucesso');
     },
     onError: (error) => {
@@ -71,7 +80,9 @@ export function useProdutos() {
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['produtos'] });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_SUPABASE_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_API_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: FICHAS_TECNICAS_QUERY_KEY });
       toast.success('Alterações atualizadas');
     },
     onError: (error) => {
@@ -90,7 +101,9 @@ export function useProdutos() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['produtos'] });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_SUPABASE_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_API_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: FICHAS_TECNICAS_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ['fichas-tecnicas'] });
       toast.success('Item excluído com sucesso');
     },
@@ -107,6 +120,9 @@ export function useProdutos() {
     adicionar: adicionarMutation.mutate,
     atualizar: atualizarMutation.mutate,
     remover: removerMutation.mutate,
+    adicionarAsync: adicionarMutation.mutateAsync,
+    atualizarAsync: atualizarMutation.mutateAsync,
+    removerAsync: removerMutation.mutateAsync,
     adicionando: adicionarMutation.isPending,
     atualizando: atualizarMutation.isPending,
     removendo: removerMutation.isPending,
@@ -128,7 +144,9 @@ export function useProdutosTaxas() {
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['produtos'] });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_SUPABASE_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_API_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: FICHAS_TECNICAS_QUERY_KEY });
     },
     onError: (error) => {
       console.error('Erro ao vincular taxa:', error);
@@ -146,7 +164,9 @@ export function useProdutosTaxas() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['produtos'] });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_SUPABASE_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: PRODUCTS_API_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: FICHAS_TECNICAS_QUERY_KEY });
     },
     onError: (error) => {
       console.error('Erro ao desvincular taxa:', error);

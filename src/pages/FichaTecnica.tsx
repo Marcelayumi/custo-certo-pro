@@ -1,8 +1,14 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Plus, Trash2, FileText, Save, Package, Search, Cookie, Sandwich, Info } from 'lucide-react';
 import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
-import { useProdutos } from '@/hooks/useProdutos';
-import { useIngredientes } from '@/hooks/useIngredientes';
+import { useFichaTecnicaDetail } from '@/hooks/useFichaTecnicaDetail';
+import { useFichaTecnicaSave } from '@/hooks/useFichaTecnicaSave';
+import { isFichaWriteApiMode } from '@/hooks/useFichaTecnicaSave';
+import { useProductCatalog } from '@/hooks/useProductCatalog';
+import { isTechnicalSheetsApiMode } from '@/hooks/useTechnicalSheets';
+import { useInsumos, isEmbalagemInsumo, isInsumosApiMode } from '@/hooks/useInsumos';
+import { fichaDetailParaFormulario } from '@/lib/api/fichaTecnicaMappers';
+import { shouldLoadFichaDetailFromApi } from '@/lib/api/config';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -26,9 +32,20 @@ interface EmbalagemSelecionada {
 }
 
 export default function FichaTecnica() {
-  const { fichas, obterFichaPorProduto, salvar, salvando } = useFichasTecnicas();
-  const { produtos, isLoading: loadingProdutos } = useProdutos();
-  const { ingredientes, isLoading: loadingIngredientes } = useIngredientes();
+  const loadFichaFromApi = shouldLoadFichaDetailFromApi();
+  const fichaWriteApi = isFichaWriteApiMode();
+  const { obterFichaPorProduto } = useFichasTecnicas({ enabled: !loadFichaFromApi });
+  const { salvarAsync, salvando } = useFichaTecnicaSave();
+  const {
+    produtos,
+    fichas,
+    fichasDataSource,
+    fichasFallbackActive,
+    isLoading: loadingProdutos,
+    dataSource: productsDataSource,
+  } = useProductCatalog('ficha-tecnica');
+  const fichasApiMode = isTechnicalSheetsApiMode();
+  const { insumos, isLoading: loadingInsumos, dataSource: insumosDataSource } = useInsumos();
   const navigate = useNavigate();
   
   const [produtoSelecionadoId, setProdutoSelecionadoId] = useState<string>('');
@@ -41,15 +58,22 @@ export default function FichaTecnica() {
   const [tituloTemporario, setTituloTemporario] = useState('');
   const [tempoProducaoMin, setTempoProducaoMin] = useState<number>(0);
 
-  // Separar ingredientes e embalagens
-  const ingredientesPuros = useMemo(() => 
-    ingredientes.filter(i => !i.nome.startsWith('[EMB] ')),
-    [ingredientes]
+  const produtoSelecionado = useMemo(() => 
+    produtos.find(p => p.id === produtoSelecionadoId),
+    [produtos, produtoSelecionadoId]
   );
 
-  const embalagensDisponiveis = useMemo(() => 
-    ingredientes.filter(i => i.nome.startsWith('[EMB] ')),
-    [ingredientes]
+  const fichaDetailQuery = useFichaTecnicaDetail(produtoSelecionadoId, !!produtoSelecionadoId);
+
+  // Separar ingredientes e embalagens (API: tipoInsumo; Supabase legado: prefixo [EMB])
+  const ingredientesPuros = useMemo(
+    () => insumos.filter((i) => !isEmbalagemInsumo(i)),
+    [insumos]
+  );
+
+  const embalagensDisponiveis = useMemo(
+    () => insumos.filter((i) => isEmbalagemInsumo(i)),
+    [insumos]
   );
 
   // Filtrar apenas produtos que precisam de ficha técnica
@@ -83,57 +107,85 @@ export default function FichaTecnica() {
     };
   }, [produtosComFichaCadastrada, fichas, busca]);
 
-  const produtoSelecionado = useMemo(() => 
-    produtos.find(p => p.id === produtoSelecionadoId),
-    [produtos, produtoSelecionadoId]
-  );
-
-  // Carregar ficha existente quando selecionar produto
+  // Carregar ficha existente — API Java (detalhe)
   useEffect(() => {
-    if (produtoSelecionadoId) {
-      const fichaExistente = obterFichaPorProduto(produtoSelecionadoId);
-      if (fichaExistente && fichaExistente.itens_ficha_tecnica) {
-        // Separar itens de ingredientes e embalagens
-        const itensIngredientes: ItemForm[] = [];
-        const itensEmbalagens: EmbalagemSelecionada[] = [];
-        setTempoProducaoMin(Number((fichaExistente as any).produtos?.tempo_producao ?? (fichaExistente as any).tempo_producao ?? 0));
-        
-        fichaExistente.itens_ficha_tecnica.forEach(item => {
-          const ing = ingredientes.find(i => i.id === item.ingrediente_id);
-          if (ing?.nome.startsWith('[EMB] ')) {
-            itensEmbalagens.push({
-              tempId: gerarId(),
-              ingrediente_id: item.ingrediente_id,
-            });
-          } else {
-            itensIngredientes.push({
-              tempId: gerarId(),
-              ingrediente_id: item.ingrediente_id,
-              quantidade: Number(item.quantidade),
-            });
-          }
-        });
-        
-        setItens(itensIngredientes);
-        setEmbalagensSelecionadas(itensEmbalagens);
-      } else {
-        setItens([]);
-        setEmbalagensSelecionadas([]);
-        setTempoProducaoMin(0);
-      }
-      setAlterado(false);
-      setDialogAberto(true);
+    if (!produtoSelecionadoId || !loadFichaFromApi) return;
+    if (fichaDetailQuery.isFetching) return;
+
+    if (fichaDetailQuery.isError) {
+      setItens([]);
+      setEmbalagensSelecionadas([]);
+    } else if (fichaDetailQuery.data) {
+      const { itens: itensForm, embalagens } = fichaDetailParaFormulario(fichaDetailQuery.data);
+      setItens(itensForm);
+      setEmbalagensSelecionadas(embalagens);
+    } else {
+      setItens([]);
+      setEmbalagensSelecionadas([]);
     }
-  }, [produtoSelecionadoId, obterFichaPorProduto, ingredientes]);
+    setTempoProducaoMin(Number(produtoSelecionado?.tempo_producao ?? 0));
+    setAlterado(false);
+    setDialogAberto(true);
+  }, [
+    produtoSelecionadoId,
+    loadFichaFromApi,
+    fichaDetailQuery.data,
+    fichaDetailQuery.isFetching,
+    fichaDetailQuery.isError,
+    produtoSelecionado,
+  ]);
+
+  // Carregar ficha existente — Supabase (legado)
+  useEffect(() => {
+    if (!produtoSelecionadoId || loadFichaFromApi) return;
+
+    const fichaExistente = obterFichaPorProduto(produtoSelecionadoId);
+    if (fichaExistente?.itens_ficha_tecnica) {
+      const itensIngredientes: ItemForm[] = [];
+      const itensEmbalagens: EmbalagemSelecionada[] = [];
+      setTempoProducaoMin(
+        Number(
+          (fichaExistente as { produtos?: { tempo_producao?: number } }).produtos?.tempo_producao ??
+            produtoSelecionado?.tempo_producao ??
+            0
+        )
+      );
+
+      fichaExistente.itens_ficha_tecnica.forEach((item) => {
+        const ing = insumos.find((i) => i.id === item.ingrediente_id);
+        if (ing && isEmbalagemInsumo(ing)) {
+          itensEmbalagens.push({
+            tempId: gerarId(),
+            ingrediente_id: item.ingrediente_id,
+          });
+        } else {
+          itensIngredientes.push({
+            tempId: gerarId(),
+            ingrediente_id: item.ingrediente_id,
+            quantidade: Number(item.quantidade),
+          });
+        }
+      });
+
+      setItens(itensIngredientes);
+      setEmbalagensSelecionadas(itensEmbalagens);
+    } else {
+      setItens([]);
+      setEmbalagensSelecionadas([]);
+      setTempoProducaoMin(Number(produtoSelecionado?.tempo_producao ?? 0));
+    }
+    setAlterado(false);
+    setDialogAberto(true);
+  }, [produtoSelecionadoId, loadFichaFromApi, obterFichaPorProduto, insumos, produtoSelecionado]);
 
   // Calcular custos dos itens
   const itensComCusto = useMemo(() => {
     return itens.map(item => {
-      const ingrediente = ingredientesPuros.find(i => i.id === item.ingrediente_id) || ingredientes.find(i => i.id === item.ingrediente_id);
+      const ingrediente = ingredientesPuros.find(i => i.id === item.ingrediente_id) || insumos.find(i => i.id === item.ingrediente_id);
       const custoTotal = ingrediente ? Number(ingrediente.custo_unitario) * item.quantidade : 0;
       return { ...item, custoTotal, ingrediente };
     });
-  }, [itens, ingredientes, ingredientesPuros]);
+  }, [itens, insumos, ingredientesPuros]);
 
   const custoTotalIngredientes = useMemo(() => 
     itensComCusto.reduce((acc, item) => acc + item.custoTotal, 0),
@@ -143,10 +195,10 @@ export default function FichaTecnica() {
   // Calcular custo total das embalagens selecionadas
   const custoEmbalagem = useMemo(() => {
     return embalagensSelecionadas.reduce((acc, emb) => {
-      const ing = ingredientes.find(i => i.id === emb.ingrediente_id);
+      const ing = insumos.find(i => i.id === emb.ingrediente_id);
       return acc + (ing ? Number(ing.custo_unitario) : 0);
     }, 0);
-  }, [embalagensSelecionadas, ingredientes]);
+  }, [embalagensSelecionadas, insumos]);
 
   const custoTotalReceita = custoTotalIngredientes + custoEmbalagem;
   const rendimento = produtoSelecionado?.rendimento || 1;
@@ -196,35 +248,41 @@ export default function FichaTecnica() {
     setAlterado(true);
   };
 
-  const handleSalvar = () => {
-    if (!produtoSelecionadoId) return;
-    
-    const itensValidos = itens.filter(item => item.ingrediente_id && item.quantidade > 0);
-    const embalagensValidas = embalagensSelecionadas.filter(e => e.ingrediente_id);
-    
-    // Combinar ingredientes + embalagens (embalagens com quantidade 1)
+  const handleSalvar = async () => {
+    if (!produtoSelecionadoId || !produtoSelecionado) return;
+
+    const itensValidos = itens.filter((item) => item.ingrediente_id && item.quantidade > 0);
+    const embalagensValidas = embalagensSelecionadas.filter((e) => e.ingrediente_id);
+
     const todosItens = [
-      ...itensValidos.map(item => ({
+      ...itensValidos.map((item) => ({
         ingrediente_id: item.ingrediente_id,
         quantidade: item.quantidade,
       })),
-      ...embalagensValidas.map(e => ({
+      ...embalagensValidas.map((e) => ({
         ingrediente_id: e.ingrediente_id,
         quantidade: 1,
       })),
     ];
-    
+
+    if (todosItens.length === 0) return;
+
     const tempoMinutos = Math.max(0, Math.floor(Number(tempoProducaoMin) || 0));
-    salvar({
-      produto_id: produtoSelecionadoId,
-      itens: todosItens,
-      custo_embalagem: custoEmbalagem,
-      tempo_producao: tempoMinutos,
-    });
-    
-    setAlterado(false);
-    setDialogAberto(false);
-    setProdutoSelecionadoId('');
+
+    try {
+      await salvarAsync({
+        produto_id: produtoSelecionadoId,
+        produto: produtoSelecionado,
+        itens: todosItens,
+        custo_embalagem: custoEmbalagem,
+        tempo_producao: tempoMinutos,
+      });
+      setAlterado(false);
+      setDialogAberto(false);
+      setProdutoSelecionadoId('');
+    } catch {
+      // Mantém o diálogo aberto para correção (rollback visual = estado atual do form)
+    }
   };
 
   const abrirFicha = (produtoId: string) => {
@@ -275,7 +333,10 @@ export default function FichaTecnica() {
     );
   };
 
-  if (loadingProdutos || loadingIngredientes) {
+  const loadingFichaDetalhe =
+    loadFichaFromApi && !!produtoSelecionadoId && fichaDetailQuery.isFetching;
+
+  if (loadingProdutos || loadingInsumos) {
     return (
       <div className="space-y-6 animate-fade-in">
         <Skeleton className="h-8 w-48" />
@@ -305,7 +366,54 @@ export default function FichaTecnica() {
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex items-center justify-between flex-wrap gap-4">
-        <h1 className="page-header mb-0">Fichas Técnicas</h1>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+          <h1 className="page-header mb-0">Fichas Técnicas</h1>
+          {productsDataSource === 'api' && (
+            <Badge variant="outline" className="w-fit border-success/40 text-success">
+              Catálogo: API Java
+            </Badge>
+          )}
+          {productsDataSource === 'supabase' && (
+            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
+              Catálogo: Supabase
+            </Badge>
+          )}
+          {fichasApiMode && (
+            <Badge variant="outline" className="w-fit border-success/40 text-success">
+              Fichas: API Java
+            </Badge>
+          )}
+          {fichasFallbackActive && (
+            <Badge variant="outline" className="w-fit border-amber-500/40 text-amber-600">
+              Fichas: fallback Supabase
+            </Badge>
+          )}
+          {!fichasApiMode && fichasDataSource === 'supabase' && (
+            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
+              Fichas: Supabase
+            </Badge>
+          )}
+          {fichaWriteApi && (
+            <Badge variant="outline" className="w-fit border-primary/40 text-primary">
+              Save: API Java
+            </Badge>
+          )}
+          {!fichaWriteApi && (
+            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
+              Save: Supabase
+            </Badge>
+          )}
+          {isInsumosApiMode() && (
+            <Badge variant="outline" className="w-fit border-success/40 text-success">
+              Insumos: API
+            </Badge>
+          )}
+          {insumosDataSource === 'supabase' && fichaWriteApi && (
+            <Badge variant="outline" className="w-fit border-amber-500/40 text-amber-600">
+              Insumos: Supabase (ative VITE_USE_API_INSUMOS)
+            </Badge>
+          )}
+        </div>
       </div>
 
       {/* Seletor de Produto para criar nova ficha */}
@@ -421,6 +529,15 @@ export default function FichaTecnica() {
           </DialogHeader>
           
           <div className="space-y-6 py-4">
+            {loadingFichaDetalhe && (
+              <div className="space-y-3">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-32 w-full" />
+                <Skeleton className="h-24 w-full" />
+              </div>
+            )}
+            {!loadingFichaDetalhe && (
+            <>
             {/* Modo sem produto: permitir nome temporário e seleção futura de produto */}
             {!produtoSelecionado && (
               <Card className="bg-muted/20">
@@ -629,7 +746,7 @@ export default function FichaTecnica() {
                 ) : (
                   <div className="space-y-2">
                     {embalagensSelecionadas.map((emb) => {
-                      const ing = ingredientes.find(i => i.id === emb.ingrediente_id);
+                      const ing = insumos.find(i => i.id === emb.ingrediente_id);
                       const custoUnit = ing ? Number(ing.custo_unitario) : 0;
                       return (
                         <div key={emb.tempId} className="flex items-center gap-2 p-2 bg-muted/30 rounded-lg">
@@ -644,7 +761,7 @@ export default function FichaTecnica() {
                               <SelectContent className="bg-popover border shadow-lg z-50 max-h-60 overflow-y-auto">
                                 {embalagensDisponiveis.map((e) => (
                                   <SelectItem key={e.id} value={e.id}>
-                                    {e.nome.replace('[EMB] ', '')} — {formatarMoeda(Number(e.custo_unitario))}
+                                    {e.nome} — {formatarMoeda(Number(e.custo_unitario))}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
@@ -710,6 +827,8 @@ export default function FichaTecnica() {
                 </div>
               </CardContent>
             </Card>
+            </>
+            )}
           </div>
         </DialogContent>
       </Dialog>

@@ -1,19 +1,22 @@
 import { useState, useMemo } from 'react';
 import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle, Search, ShoppingBag, ChefHat, FileText } from 'lucide-react';
-import { useProdutos, useProdutosTaxas } from '@/hooks/useProdutos';
+import { useProdutosTaxas } from '@/hooks/useProdutos';
+import { isProductsApiMode } from '@/hooks/useProducts';
+import { useProductCatalog } from '@/hooks/useProductCatalog';
+import { loadProductTaxaIds, syncProductTaxas, useProductTaxasCatalogo } from '@/hooks/useProductTaxas';
 import { useCustosVariaveis } from '@/hooks/useCustos';
-import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
+import type { ProdutoListItem } from '@/lib/api/productMappers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda, getTipoProdutoLabel, formatarNomeExibicao } from '@/lib/formatters';
+import { formatarMoeda, formatarNomeExibicao } from '@/lib/formatters';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import type { Produto, TipoProduto } from '@/types';
+import type { TipoProduto } from '@/types';
 import {
   Dialog,
   DialogContent,
@@ -59,21 +62,42 @@ const formInicial: FormProduto = {
 
 export default function Produtos() {
   const navigate = useNavigate();
-  const { produtos, isLoading, adicionar, atualizar, remover, adicionando, atualizando } = useProdutos();
+  const apiMode = isProductsApiMode();
+  const {
+    produtos,
+    isLoading,
+    adicionar,
+    atualizar,
+    remover,
+    adicionarAsync,
+    atualizarAsync,
+    removerAsync,
+    adicionando,
+    atualizando,
+    removendo,
+    dataSource,
+    errorMessage,
+    isOffline,
+    refetch,
+    fichas,
+  } = useProductCatalog('produtos');
   const { custosVariaveis } = useCustosVariaveis();
+  const { data: taxasVendaApi = [] } = useProductTaxasCatalogo();
   const { sincronizarTaxas } = useProdutosTaxas();
-  const { fichas } = useFichasTecnicas();
 
   const [dialogAberto, setDialogAberto] = useState(false);
-  const [produtoEditando, setProdutoEditando] = useState<typeof produtos[0] | null>(null);
-  const [produtoExcluir, setProdutoExcluir] = useState<typeof produtos[0] | null>(null);
+  const [produtoEditando, setProdutoEditando] = useState<ProdutoListItem | null>(null);
+  const [produtoExcluir, setProdutoExcluir] = useState<ProdutoListItem | null>(null);
+  const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState<FormProduto>(formInicial);
   const [busca, setBusca] = useState('');
 
-  const taxasPercentuais = useMemo(() => 
-    custosVariaveis.filter(c => c.tipo === 'percentual' && c.ativo),
-    [custosVariaveis]
-  );
+  const taxasPercentuais = useMemo(() => {
+    if (apiMode) {
+      return taxasVendaApi;
+    }
+    return custosVariaveis.filter((c) => c.tipo === 'percentual' && c.ativo);
+  }, [apiMode, taxasVendaApi, custosVariaveis]);
 
   const { produtosRevenda, produtosProduzidos } = useMemo(() => {
     const termo = busca.toLowerCase().trim();
@@ -93,52 +117,85 @@ export default function Produtos() {
     setDialogAberto(true);
   };
 
-  const abrirDialogEditar = (produto: typeof produtos[0]) => {
+  const abrirDialogEditar = async (produto: ProdutoListItem) => {
     setProdutoEditando(produto);
+    let taxasSelecionadas =
+      produto.produtos_taxas?.map((t) => t.custo_variavel_id) ?? [];
+
+    if (apiMode) {
+      try {
+        taxasSelecionadas = await loadProductTaxaIds(produto.id);
+      } catch {
+        taxasSelecionadas = [];
+      }
+    }
+
     setForm({
       nome: produto.nome,
       tipo: produto.tipo as TipoProduto,
       preco_venda: Number(produto.preco_venda),
       custo_compra: produto.custo_compra ? Number(produto.custo_compra) : null,
       rendimento: produto.rendimento || 1,
-      taxas_selecionadas: produto.produtos_taxas?.map(t => t.custo_variavel_id) || [],
-      categoria: (produto as any).categoria || null,
+      taxas_selecionadas: taxasSelecionadas,
+      categoria: produto.categoria ?? null,
     });
     setDialogAberto(true);
   };
 
+  const payloadForm = () => ({
+    nome: form.nome,
+    tipo: form.tipo,
+    preco_venda: form.preco_venda,
+    custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
+    rendimento: form.tipo === 'receita' ? form.rendimento : 1,
+    categoria: form.tipo !== 'revenda' ? form.categoria : null,
+  });
+
   const salvar = async () => {
     if (!form.nome.trim() || !form.tipo) return;
-
-    if (produtoEditando) {
-      atualizar({ 
-        id: produtoEditando.id, 
-        nome: form.nome,
-        tipo: form.tipo,
-        preco_venda: form.preco_venda,
-        custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
-        rendimento: form.tipo === 'receita' ? form.rendimento : 1,
-        categoria: form.tipo !== 'revenda' ? form.categoria : null,
-      } as any);
-      await sincronizarTaxas(produtoEditando.id, form.taxas_selecionadas);
-    } else {
-      adicionar({
-        nome: form.nome,
-        tipo: form.tipo,
-        preco_venda: form.preco_venda,
-        custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
-        rendimento: form.tipo === 'receita' ? form.rendimento : 1,
-        categoria: form.tipo !== 'revenda' ? form.categoria : null,
-      } as any);
+    setSalvando(true);
+    try {
+      if (apiMode) {
+        if (produtoEditando) {
+          await atualizarAsync({
+            id: produtoEditando.id,
+            version: produtoEditando.version,
+            ativo: produtoEditando.ativo ?? true,
+            ...payloadForm(),
+          });
+          await syncProductTaxas(produtoEditando.id, form.taxas_selecionadas);
+        } else {
+          const criado = await adicionarAsync(payloadForm());
+          await syncProductTaxas(criado.id, form.taxas_selecionadas);
+        }
+      } else if (produtoEditando) {
+        atualizar({
+          id: produtoEditando.id,
+          ...payloadForm(),
+        } as Parameters<typeof atualizar>[0]);
+        await sincronizarTaxas(produtoEditando.id, form.taxas_selecionadas);
+      } else {
+        adicionar(payloadForm() as Parameters<typeof adicionar>[0]);
+      }
+      setDialogAberto(false);
+      setForm(formInicial);
+      setProdutoEditando(null);
+    } finally {
+      setSalvando(false);
     }
-    setDialogAberto(false);
-    setForm(formInicial);
   };
 
-  const confirmarExclusao = () => {
-    if (produtoExcluir) {
-      remover(produtoExcluir.id);
+  const confirmarExclusao = async () => {
+    if (!produtoExcluir) return;
+    try {
+      if (apiMode) {
+        await removerAsync(produtoExcluir.id);
+      } else {
+        remover(produtoExcluir.id);
+      }
       setProdutoExcluir(null);
+    } catch {
+      /* toast no hook */
     }
   };
 
@@ -151,7 +208,7 @@ export default function Produtos() {
     }));
   };
 
-  const renderProdutoCard = (produto: typeof produtos[0]) => {
+  const renderProdutoCard = (produto: ProdutoListItem) => {
     const isProduzido = produto.tipo === 'unitario' || produto.tipo === 'receita';
     const temFicha = isProduzido ? fichas.some((f) => f.produto_id === produto.id) : false;
     const precisaFicha = isProduzido;
@@ -241,15 +298,39 @@ export default function Produtos() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="page-header mb-0">Produtos</h1>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+          <h1 className="page-header mb-0">Produtos</h1>
+          {dataSource === 'api' && (
+            <Badge variant="outline" className="w-fit border-success/40 text-success">
+              Catálogo: API Java
+            </Badge>
+          )}
+          {dataSource === 'supabase' && (
+            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
+              Catálogo: Supabase
+            </Badge>
+          )}
+        </div>
         <Button onClick={abrirDialogNovo}>
           <Plus size={18} className="mr-2" />
           Novo Produto
         </Button>
       </div>
 
-      {produtos.length === 0 ? (
+      {isOffline && errorMessage && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-sm">
+          <div className="flex items-start gap-2 flex-1">
+            <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
+            <p className="text-destructive">{errorMessage}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Tentar novamente
+          </Button>
+        </div>
+      )}
+
+      {produtos.length === 0 && !isOffline ? (
         <EmptyState
           icon={Package}
           titulo="Nenhum produto cadastrado ainda"
@@ -445,9 +526,16 @@ export default function Produtos() {
               <X size={16} className="mr-2" />
               Cancelar
             </Button>
-            <Button onClick={salvar} disabled={!form.nome.trim() || adicionando || atualizando}>
+            <Button
+              onClick={salvar}
+              disabled={!form.nome.trim() || adicionando || atualizando || salvando || removendo}
+            >
               <Save size={16} className="mr-2" />
-              {produtoEditando ? 'Salvar' : 'Adicionar'}
+              {salvando || adicionando || atualizando
+                ? 'Salvando...'
+                : produtoEditando
+                  ? 'Salvar'
+                  : 'Adicionar'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -466,9 +554,10 @@ export default function Produtos() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               onClick={confirmarExclusao}
+              disabled={removendo}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Excluir
+              {removendo ? 'Excluindo...' : 'Excluir'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

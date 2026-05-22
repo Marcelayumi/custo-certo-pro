@@ -1,7 +1,8 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Calculator, TrendingUp, TrendingDown, DollarSign, Package, AlertTriangle, Clock, Edit3, Info, PackageOpen, Save, Users, ToggleLeft } from 'lucide-react';
-import { useProdutos } from '@/hooks/useProdutos';
-import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
+import { useProductCatalog } from '@/hooks/useProductCatalog';
+import { isProductsApiMode } from '@/hooks/useProducts';
+import { loadProductTaxaIds, useProductTaxasCatalogo } from '@/hooks/useProductTaxas';
 import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -28,8 +29,14 @@ interface TaxaSimulada {
 
 export default function Precificacao() {
   const navigate = useNavigate();
-  const { produtos, isLoading: loadingProdutos } = useProdutos();
-  const { fichas, isLoading: loadingFichas } = useFichasTecnicas();
+  const {
+    produtos,
+    fichas,
+    isLoading: loadingCatalog,
+    dataSource: productsDataSource,
+  } = useProductCatalog('precificacao');
+  const { data: taxasVendaApi = [] } = useProductTaxasCatalogo();
+  const apiMode = isProductsApiMode();
   const { totalCustosFixos } = useCustosFixos();
   const { custosVariaveis } = useCustosVariaveis();
   const { vendasMensais } = useConfiguracoes();
@@ -87,21 +94,29 @@ export default function Precificacao() {
     });
   }, [produtos, fichas]);
 
-  const handleProdutoChange = (id: string) => {
-    setProdutoSelecionadoId(id);
-    const produto = produtos.find(p => p.id === id);
-    const ficha = fichas.find(f => f.produto_id === id);
-    
-    if (produto) {
-      setPrecoSimulado(Number(produto.preco_venda));
-      setLucroDesejadoReais(0);
-      setLucroDesejadoPercent(0);
-      
-      // Taxas: apenas taxas de venda (percentuais do custos_variaveis vinculados)
+  const aplicarTaxasAoProduto = async (produtoId: string, produto: (typeof produtos)[0]) => {
+    const novasTaxas: TaxaSimulada[] = [];
+
+    if (apiMode) {
+      try {
+        const taxaIds = await loadProductTaxaIds(produtoId);
+        taxaIds.forEach((taxaId) => {
+          const taxa = taxasVendaApi.find((t) => t.id === taxaId);
+          if (taxa) {
+            novasTaxas.push({
+              nome: taxa.nome,
+              tipo: taxa.tipo,
+              valorOriginal: Number(taxa.valor),
+              valorSimulado: Number(taxa.valor),
+            });
+          }
+        });
+      } catch {
+        /* taxas opcionais na simulação */
+      }
+    } else {
       const taxasVinculadas = produto.produtos_taxas || [];
-      const novasTaxas: TaxaSimulada[] = [];
-      
-      taxasVinculadas.forEach(t => {
+      taxasVinculadas.forEach((t) => {
         const taxa = t.custos_variaveis;
         if (taxa) {
           novasTaxas.push({
@@ -112,23 +127,34 @@ export default function Precificacao() {
           });
         }
       });
-      
-      // Add unlinked active taxes
-      custosVariaveis.forEach(cv => {
-        if (cv.tipo === 'percentual' && cv.ativo) {
-          const jaExiste = novasTaxas.some(t => t.nome === cv.nome);
-          if (!jaExiste) {
-            novasTaxas.push({
-              nome: cv.nome,
-              tipo: cv.tipo,
-              valorOriginal: 0,
-              valorSimulado: 0,
-            });
-          }
+    }
+
+    custosVariaveis.forEach((cv) => {
+      if (cv.tipo === 'percentual' && cv.ativo) {
+        const jaExiste = novasTaxas.some((t) => t.nome === cv.nome);
+        if (!jaExiste) {
+          novasTaxas.push({
+            nome: cv.nome,
+            tipo: cv.tipo,
+            valorOriginal: 0,
+            valorSimulado: 0,
+          });
         }
-      });
-      
-      setTaxasSimuladas(novasTaxas);
+      }
+    });
+
+    setTaxasSimuladas(novasTaxas);
+  };
+
+  const handleProdutoChange = (id: string) => {
+    setProdutoSelecionadoId(id);
+    const produto = produtos.find((p) => p.id === id);
+
+    if (produto) {
+      setPrecoSimulado(Number(produto.preco_venda));
+      setLucroDesejadoReais(0);
+      setLucroDesejadoPercent(0);
+      void aplicarTaxasAoProduto(id, produto);
     }
   };
 
@@ -146,7 +172,13 @@ export default function Precificacao() {
   const custoMaoDeObra = useMemo(() => {
     if (!produtoSelecionado || produtoSelecionado.tipo === 'revenda') return 0;
     // Tempo de produção em minutos vem da ficha técnica; se não houver, cai para 0
-    const tempoProducaoMin = fichaTecnica ? Number((fichaTecnica as any).produtos?.tempo_producao ?? (fichaTecnica as any).tempo_producao ?? 0) : 0;
+    const tempoProducaoMin = fichaTecnica
+      ? Number(
+          (fichaTecnica as { produtos?: { tempo_producao?: number } }).produtos?.tempo_producao ??
+            produtoSelecionado.tempo_producao ??
+            0
+        )
+      : Number(produtoSelecionado.tempo_producao ?? 0);
     if (tempoProducaoMin <= 0) return 0;
     const custoTotal = tempoProducaoMin * custoMinutoCalc;
     const rendimento = produtoSelecionado.rendimento || 1;
@@ -246,7 +278,7 @@ export default function Precificacao() {
     });
   };
 
-  const isLoading = loadingProdutos || loadingFichas;
+  const isLoading = loadingCatalog;
 
   if (isLoading) {
     return (
@@ -277,7 +309,19 @@ export default function Precificacao() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <h1 className="page-header">Precificar Produto</h1>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        <h1 className="page-header mb-0">Precificar Produto</h1>
+        {productsDataSource === 'api' && (
+          <Badge variant="outline" className="w-fit border-success/40 text-success">
+            Catálogo: API Java
+          </Badge>
+        )}
+        {productsDataSource === 'supabase' && (
+          <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
+            Catálogo: Supabase
+          </Badge>
+        )}
+      </div>
 
       {/* Mão de Obra */}
       <Card>

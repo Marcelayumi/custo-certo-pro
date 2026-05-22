@@ -3,17 +3,38 @@ import { useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { FichaTecnica, ItemFichaTecnica, Ingrediente } from '@/types';
 import { toast } from 'sonner';
+import { invalidateFichaCatalogQueries } from '@/lib/fichas/invalidateCatalog';
+import {
+  FICHAS_TECNICAS_QUERY_KEY,
+} from '@/lib/products/queryKeys';
+
+export { FICHAS_TECNICAS_QUERY_KEY } from '@/lib/products/queryKeys';
+
+export type FichaTecnicaComJoin = FichaTecnica & {
+  produto_id: string;
+  produtos: {
+    id: string;
+    nome: string;
+    tipo: string;
+    rendimento: number;
+    tempo_producao?: number | null;
+  };
+  itens_ficha_tecnica: Array<ItemFichaTecnica & { ingredientes: Ingrediente }>;
+};
+
 
 interface ItemFichaInput {
   ingrediente_id: string;
   quantidade: number;
 }
 
-export function useFichasTecnicas() {
+export function useFichasTecnicas(options?: { enabled?: boolean }) {
   const queryClient = useQueryClient();
+  const listEnabled = options?.enabled !== false;
 
   const { data: fichas = [], isLoading, error } = useQuery({
-    queryKey: ['fichas-tecnicas'],
+    queryKey: FICHAS_TECNICAS_QUERY_KEY,
+    enabled: listEnabled,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('fichas_tecnicas')
@@ -28,10 +49,7 @@ export function useFichasTecnicas() {
         .order('created_at', { ascending: false });
       
       if (error) throw error;
-      return data as (FichaTecnica & { 
-        produtos: { id: string; nome: string; tipo: string; rendimento: number; tempo_producao?: number | null };
-        itens_ficha_tecnica: Array<ItemFichaTecnica & { ingredientes: Ingrediente }>;
-      })[];
+      return data as FichaTecnicaComJoin[];
     },
   });
 
@@ -131,9 +149,8 @@ export function useFichasTecnicas() {
 
       return fichaId;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['fichas-tecnicas'] });
-      queryClient.invalidateQueries({ queryKey: ['produtos'] });
+    onSuccess: (_id, variables) => {
+      invalidateFichaCatalogQueries(queryClient, variables.produto_id);
       toast.success('Salvo com sucesso');
     },
     onError: (error) => {
@@ -152,8 +169,7 @@ export function useFichasTecnicas() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['fichas-tecnicas'] });
-      queryClient.invalidateQueries({ queryKey: ['produtos'] });
+      invalidateFichaCatalogQueries(queryClient);
       toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
@@ -168,6 +184,7 @@ export function useFichasTecnicas() {
     error,
     obterFichaPorProduto,
     salvar: salvarMutation.mutate,
+    salvarAsync: salvarMutation.mutateAsync,
     remover: removerMutation.mutate,
     salvando: salvarMutation.isPending,
     removendo: removerMutation.isPending,

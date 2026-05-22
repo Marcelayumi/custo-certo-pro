@@ -1,0 +1,92 @@
+import { useCallback, useEffect, useState } from 'react';
+import { fetchDashboard } from '@/services/api/dashboardService';
+import type { DashboardApiResponse } from '@/types/dashboard';
+import { getApiErrorMessage } from '@/lib/api/apiError';
+import { getApiBaseUrl, logApi, logApiError } from '@/lib/api/config';
+import { ApiHttpError } from '@/services/api/apiClient';
+
+const RETRY_DELAY_MS = 1200;
+
+export type DashboardDataSource = 'api' | 'fallback' | 'loading';
+
+export interface UseDashboardResult {
+  data: DashboardApiResponse | null;
+  isLoading: boolean;
+  error: Error | null;
+  /** Mensagem pronta para UI */
+  errorMessage: string | null;
+  /** true quando a API falhou após retry — KPIs usam cálculo local (Supabase) */
+  isOffline: boolean;
+  /** Origem dos KPIs financeiros do dashboard */
+  dataSource: DashboardDataSource;
+  refetch: () => void;
+}
+
+/**
+ * Dashboard executivo: GET {VITE_API_BASE_URL}/dashboard?mes=yyyy-MM
+ */
+export function useDashboard(mes: string): UseDashboardResult {
+  const [data, setData] = useState<DashboardApiResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
+
+  const load = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    logApi('dashboard', `Carregando mês=${mes} base=${getApiBaseUrl()}`);
+
+    const attempt = async (): Promise<DashboardApiResponse> => fetchDashboard(mes);
+
+    try {
+      const d = await attempt();
+      setData(d);
+      setError(null);
+      logApi('dashboard', 'OK — usando dados do backend Java', { mes: d.mes });
+    } catch (first) {
+      logApiError('dashboard', first);
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+      try {
+        const d = await attempt();
+        setData(d);
+        setError(null);
+        logApi('dashboard', 'OK após retry', { mes: d.mes });
+      } catch (second) {
+        setData(null);
+        const err = second instanceof Error ? second : new Error(String(second));
+        setError(err);
+        logApiError('dashboard-retry', err);
+        if (err instanceof ApiHttpError) {
+          logApi('dashboard', 'Detalhes', {
+            status: err.status,
+            cors: err.isCorsError,
+            network: err.isNetworkError,
+            url: err.url,
+          });
+        }
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [mes]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const isOffline = !!error;
+  const dataSource: DashboardDataSource = isLoading
+    ? 'loading'
+    : data && !error
+      ? 'api'
+      : 'fallback';
+
+  return {
+    data,
+    isLoading,
+    error,
+    errorMessage: error ? getApiErrorMessage(error) : null,
+    isOffline,
+    dataSource,
+    refetch: load,
+  };
+}
