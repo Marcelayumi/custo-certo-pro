@@ -1,39 +1,49 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ChefHat, Lock, RefreshCcw, ArrowRight } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ChefHat, Lock, KeyRound, ArrowRight } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useAuth } from '@/auth/AuthProvider';
-import { supabase } from '@/integrations/supabase/client';
+import { resetPassword, getAuthErrorMessage } from '@/services/api/authService';
 import { toast } from 'sonner';
 
 export default function ResetarSenha() {
   const navigate = useNavigate();
-  const { session, loading } = useAuth();
+  const [searchParams] = useSearchParams();
+  const token = useMemo(() => searchParams.get('token')?.trim() ?? '', [searchParams]);
 
-  const [novaSenha, setNovaSenha] = useState('');
+  const [senha, setSenha] = useState('');
+  const [confirmarSenha, setConfirmarSenha] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  useEffect(() => {
+  const handleSalvar = async (e?: FormEvent) => {
+    e?.preventDefault();
     setErro(null);
-  }, [session]);
 
-  const handleSalvarSenha = async () => {
+    if (!token) {
+      setErro('Link inválido. Solicite um novo em "Esqueci minha senha".');
+      return;
+    }
+
+    if (senha.length < 6) {
+      setErro('A senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+
+    if (senha !== confirmarSenha) {
+      setErro('As senhas não coincidem.');
+      return;
+    }
+
     setSalvando(true);
-    setErro(null);
     try {
-      const { error } = await supabase.auth.updateUser({ password: novaSenha });
-      if (error) {
-        setErro('Não foi possível redefinir a senha. Tente novamente.');
-        return;
-      }
-      toast.success('Senha atualizada');
+      await resetPassword({ token, senha });
+      toast.success('Senha alterada com sucesso.');
       navigate('/login', { replace: true });
-    } catch {
-      setErro('Não foi possível redefinir a senha. Tente novamente.');
+    } catch (error) {
+      setErro(getAuthErrorMessage(error));
     } finally {
       setSalvando(false);
     }
@@ -47,47 +57,60 @@ export default function ResetarSenha() {
             <ChefHat className="text-primary" size={24} />
             <CardTitle>Nova senha</CardTitle>
           </div>
-          <CardDescription>Use o link de redefinição para criar uma nova senha.</CardDescription>
+          <CardDescription>Defina uma nova senha para sua conta.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {loading && <p className="text-sm text-muted-foreground">Verificando o link...</p>}
-
-          {!loading && !session && (
-            <div className="p-3 rounded-lg bg-muted/40 border border-border text-sm text-muted-foreground">
-              Não encontramos uma sessão válida para redefinir a senha. Use o link enviado no seu e-mail.
+          {!token && (
+            <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-sm text-destructive">
+              Link inválido ou incompleto. Solicite um novo em &quot;Esqueci minha senha&quot;.
             </div>
           )}
 
-          {!loading && session && (
-            <>
-              {erro && (
-                <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-sm text-destructive">
-                  {erro}
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <Label>Nova senha</Label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
-                  <Input
-                    value={novaSenha}
-                    onChange={(e) => setNovaSenha(e.target.value)}
-                    className="pl-9 bg-background"
-                    placeholder="Crie uma nova senha"
-                    type="password"
-                    autoComplete="new-password"
-                  />
-                </div>
-              </div>
-
-              <Button onClick={handleSalvarSenha} disabled={salvando || novaSenha.length < 6}>
-                <RefreshCcw size={16} className="mr-2" />
-                {salvando ? 'Salvando...' : 'Salvar senha'}
-                <ArrowRight size={16} className="ml-2" />
-              </Button>
-            </>
+          {erro && (
+            <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-sm text-destructive">
+              {erro}
+            </div>
           )}
+
+          <form className="space-y-4" onSubmit={handleSalvar}>
+            <div className="space-y-2">
+              <Label>Nova senha</Label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+                <Input
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  className="pl-9 bg-background"
+                  placeholder="Mínimo 6 caracteres"
+                  type="password"
+                  autoComplete="new-password"
+                  disabled={!token}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Confirmar senha</Label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+                <Input
+                  value={confirmarSenha}
+                  onChange={(e) => setConfirmarSenha(e.target.value)}
+                  className="pl-9 bg-background"
+                  placeholder="Repita a senha"
+                  type="password"
+                  autoComplete="new-password"
+                  disabled={!token}
+                />
+              </div>
+            </div>
+
+            <Button type="submit" disabled={salvando || !token || !senha || !confirmarSenha}>
+              <KeyRound size={16} className="mr-2" />
+              {salvando ? 'Salvando...' : 'Salvar nova senha'}
+              <ArrowRight size={16} className="ml-2" />
+            </Button>
+          </form>
 
           <Button variant="ghost" className="w-full" onClick={() => navigate('/login')}>
             Voltar para login
@@ -97,4 +120,3 @@ export default function ResetarSenha() {
     </div>
   );
 }
-

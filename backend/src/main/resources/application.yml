@@ -25,6 +25,27 @@ spring:
     locations: classpath:db/migration
     baseline-on-migrate: true
 
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
 server:
   port: 8080
   servlet:
@@ -43,16 +64,25 @@ logging:
     org.hibernate.SQL: WARN
     org.flywaydb: INFO
 
-# Tenant temporário até autenticação JWT (substituir por subject do token).
+# JWT próprio (HS256) — JwtDecoder configurado em JwtConfig.java
 custocerto:
+  jwt:
+    secret: ${CUSTOCERTO_JWT_SECRET:dev-only-change-me-custo-certo-jwt-secret-min-32-chars}
+    issuer: custo-certo-api
+    access-token-expiration: 8h
+  app:
+    frontend-base-url: ${CUSTOCERTO_APP_FRONTEND_BASE_URL:http://localhost:8081}
+  password-reset:
+    token-expiration: 1h
+  mail:
+    smtp-enabled: ${CUSTOCERTO_MAIL_SMTP_ENABLED:false}
+    from: ${CUSTOCERTO_MAIL_FROM:noreply@custocerto.com.br}
   mvp:
-    owner-subject: mvp-dev-subject
-    negocio-nome: Negócio MVP Desenvolvimento
+    negocio-nome: Meu Negócio
   migracao:
     enabled: false
     supabase-url: ${SUPABASE_URL:${VITE_SUPABASE_URL:}}
     supabase-key: ${SUPABASE_SERVICE_KEY:${SUPABASE_ANON_KEY:${VITE_SUPABASE_PUBLISHABLE_KEY:}}}
-    # Opcional: filtrar snapshot por user_id (multi-tenant Supabase)
     supabase-user-id:
     custo-tolerancia-absoluta: 0.05
     custo-tolerancia-percentual: 0.001

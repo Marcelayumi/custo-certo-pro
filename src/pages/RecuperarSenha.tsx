@@ -5,10 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { supabase } from '@/integrations/supabase/client';
+import { requestPasswordReset, getAuthErrorMessage } from '@/services/api/authService';
 import { toast } from 'sonner';
-
-const appBaseUrl = (import.meta.env.VITE_APP_BASE_URL as string | undefined)?.trim() || window.location.origin;
 
 export default function RecuperarSenha() {
   const navigate = useNavigate();
@@ -22,24 +20,11 @@ export default function RecuperarSenha() {
     setErro(null);
     setOk(null);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(
-        email.trim().toLowerCase(),
-        {
-          // O Supabase vai redirecionar de volta para nossa página com um token.
-          redirectTo: `${appBaseUrl}/resetar-senha`,
-        }
-      );
-
-      if (error) {
-        setErro('Não foi possível enviar o link agora. Tente novamente.');
-        return;
-      }
-
-      const msg = 'Se o e-mail existir, enviaremos um link para redefinir sua senha.';
-      setOk(msg);
-      toast.success('Link enviado');
-    } catch {
-      setErro('Não foi possível enviar o link agora. Tente novamente.');
+      const message = await requestPasswordReset(email.trim().toLowerCase());
+      setOk(message);
+      toast.success('Solicitação enviada');
+    } catch (error) {
+      setErro(getAuthErrorMessage(error));
     } finally {
       setEnviando(false);
     }
@@ -96,4 +81,3 @@ export default function RecuperarSenha() {
     </div>
   );
 }
-
