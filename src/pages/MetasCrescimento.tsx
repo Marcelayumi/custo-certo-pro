@@ -37,6 +37,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { calcularMetaDiaria } from '@/lib/faturamento/metaDiaria';
 
 const badgeSemantico = {
   positive: 'bg-positive-surface text-positive-surface-foreground border-positive-surface-foreground/30',
@@ -197,8 +198,30 @@ export default function MetasCrescimento() {
   const projecaoPreliminar = exibirAvisoProjecaoPreliminar(mesReferencia, diasUteisDecorridos);
   
   const faltaParaMeta = Math.max(0, metaFaturamentoMensal - totalMes);
-  const diasFuncRestantes = Math.max(1, diasUteisRestantes);
-  const faturamentoDiarioNecessario = faltaParaMeta > 0 ? faltaParaMeta / diasFuncRestantes : 0;
+
+  const resultadoMetaDiaria = useMemo(
+    () =>
+      calcularMetaDiaria({
+        metaMensal: metaFaturamentoMensal,
+        diasFuncionamento: diasFuncEfetivo,
+        faturamentoRealizado: totalMes,
+        diasUteisDecorridos,
+        diasUteisRestantes,
+        mediaDiaria,
+        mesReferencia,
+      }),
+    [
+      metaFaturamentoMensal,
+      diasFuncEfetivo,
+      totalMes,
+      diasUteisDecorridos,
+      diasUteisRestantes,
+      mediaDiaria,
+      mesReferencia,
+    ],
+  );
+
+  const faturamentoDiarioNecessario = resultadoMetaDiaria.metaDiariaNecessaria;
 
   // Relatório automático
   const relatorio = useMemo(() => {

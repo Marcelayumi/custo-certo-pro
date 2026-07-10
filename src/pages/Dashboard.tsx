@@ -4,7 +4,8 @@ import { recordDashboardFichaSavedRefetch } from '@/lib/legacy/stabilizationMetr
 import { FICHA_SAVED_EVENT, CONFIG_NEGOCIO_SAVED_EVENT, type FichaSavedEventDetail } from '@/lib/events/catalogEvents';
 import { useDashboard } from '@/hooks/useDashboard';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
-import { diasUteisDecorridosNoMes } from '@/lib/faturamento/projecaoFaturamento';
+import { diasUteisDecorridosNoMes, calcularMediaEProjecao } from '@/lib/faturamento/projecaoFaturamento';
+import { calcularMetaDiaria, type ResultadoMetaDiaria } from '@/lib/faturamento/metaDiaria';
 import {
   AVISO_PROJECAO_PRELIMINAR,
   SUBTITULO_PROJECAO_MENSAL,
@@ -185,6 +186,32 @@ function DetalheRelatorioMensal({ r }: { r: RelatorioMensalItem }) {
   );
 }
 
+function classeCardMetaDeHoje(resultado: ResultadoMetaDiaria | null | undefined): string {
+  if (!resultado) return 'bg-neutral-surface border-neutral-surface-foreground/30';
+  if (resultado.status === 'sem_meta' || resultado.status === 'sem_dias') {
+    return 'bg-neutral-surface border-neutral-surface-foreground/30';
+  }
+  if (resultado.semantico === 'positive') {
+    return 'bg-gradient-to-br from-success/20 to-success/5 border-success/30';
+  }
+  if (resultado.semantico === 'attention') {
+    return 'bg-attention-surface border-attention-surface-foreground/30';
+  }
+  return 'bg-neutral-surface border-neutral-surface-foreground/30';
+}
+
+function classeIconeMetaDeHoje(resultado: ResultadoMetaDiaria | null | undefined): string {
+  if (!resultado) return 'bg-neutral-surface-foreground/15 text-neutral-surface-foreground';
+  if (resultado.status === 'sem_meta' || resultado.status === 'sem_dias') {
+    return 'bg-neutral-surface-foreground/15 text-neutral-surface-foreground';
+  }
+  if (resultado.semantico === 'positive') return 'bg-success/20 text-success';
+  if (resultado.semantico === 'attention') {
+    return 'bg-attention-surface-foreground/15 text-attention-surface-foreground';
+  }
+  return 'bg-neutral-surface-foreground/15 text-neutral-surface-foreground';
+}
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const mesDashboard = useMemo(() => format(new Date(), 'yyyy-MM'), []);
@@ -197,7 +224,7 @@ export default function Dashboard() {
     dataSource: dashDataSource,
     refetch,
   } = useDashboard(mesDashboard);
-  const { diasFuncionamentoMes } = useConfiguracoesNegocio();
+  const { metaFaturamentoMensal, diasFuncionamentoMes } = useConfiguracoesNegocio();
   const useApiKpi = dashDataSource === 'api' && !!dashApi;
 
   const {
@@ -326,10 +353,7 @@ export default function Dashboard() {
 
   const temProdutoLucrativo = !!maisLucrativoDisplay;
 
-  // Categoria semântica do card "Meta atingida": positivo quando no ritmo, atenção quando abaixo/não definida.
-  // Regra visual (não altera cálculos): "no caminho" = >= 70% do ritmo esperado para o tempo decorrido do mês.
-  const metaMensal = useApiKpi ? num(dashApi!.metaMensal) : 0;
-  const percentualMeta = useApiKpi ? num(dashApi!.percentualMeta) : 0;
+  const metaMensal = useApiKpi ? num(dashApi!.metaMensal) : metaFaturamentoMensal;
   const mesReferenciaDashboard = useMemo(() => new Date(), []);
   const diasUteisDecorridosDashboard = useMemo(
     () => diasUteisDecorridosNoMes(mesReferenciaDashboard, diasFuncionamentoMes),
@@ -339,11 +363,27 @@ export default function Dashboard() {
     mesReferenciaDashboard,
     diasUteisDecorridosDashboard,
   );
-  const hojeData = new Date();
-  const diasNoMes = new Date(hojeData.getFullYear(), hojeData.getMonth() + 1, 0).getDate();
-  const fracaoMesDecorrida = Math.min(1, hojeData.getDate() / diasNoMes);
-  const metaNoCaminho =
-    metaMensal > 0 && (percentualMeta >= 100 || percentualMeta >= 70 * fracaoMesDecorrida);
+
+  const metaDeHojeDashboard = useMemo(() => {
+    if (!useApiKpi) return null;
+
+    const faturamentoAtual = num(dashApi!.faturamentoTotal);
+    const { mediaDiaria, diasUteisDecorridos, diasUteisRestantes } = calcularMediaEProjecao(
+      faturamentoAtual,
+      mesReferenciaDashboard,
+      diasFuncionamentoMes,
+    );
+
+    return calcularMetaDiaria({
+      metaMensal,
+      diasFuncionamento: diasFuncionamentoMes,
+      faturamentoRealizado: faturamentoAtual,
+      diasUteisDecorridos,
+      diasUteisRestantes,
+      mediaDiaria,
+      mesReferencia: mesReferenciaDashboard,
+    });
+  }, [useApiKpi, dashApi, metaMensal, diasFuncionamentoMes, mesReferenciaDashboard]);
 
   // KPIs do dashboard têm fallback local — não bloquear a página inteira na API Java.
   const isLoading = loadingCatalog || loadingInsumos;
@@ -465,32 +505,96 @@ export default function Dashboard() {
               </CardContent>
             </Card>
 
-            <Card
-              className={
-                metaNoCaminho
-                  ? 'bg-gradient-to-br from-success/20 to-success/5 border-success/30'
-                  : 'bg-attention-surface border-attention-surface-foreground/30'
-              }
-            >
+            <Card className={classeCardMetaDeHoje(metaDeHojeDashboard)}>
               <CardContent className="pt-6">
                 <div className="flex items-center gap-3">
-                  <div
-                    className={`p-3 rounded-xl shrink-0 ${metaNoCaminho ? 'bg-success/20' : 'bg-attention-surface-foreground/15'}`}
-                  >
-                    <Target className={metaNoCaminho ? 'text-success' : 'text-attention-surface-foreground'} size={24} />
+                  <div className={`p-3 rounded-xl shrink-0 ${classeIconeMetaDeHoje(metaDeHojeDashboard)}`}>
+                    <Target size={24} />
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm text-muted-foreground">Meta atingida</p>
-                    <p className={`text-3xl font-bold ${metaNoCaminho ? 'text-success' : 'text-attention-surface-foreground'}`}>
-                      {formatarPorcentagem(percentualMeta)}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm text-muted-foreground">
+                      {metaDeHojeDashboard?.titulo ?? 'Meta de Hoje'}
                     </p>
-                    <p className="text-xs text-muted-foreground leading-tight mt-1">
-                      {metaMensal <= 0
-                        ? 'Defina sua meta em Metas & Crescimento.'
-                        : percentualMeta >= 100
-                          ? 'Você já alcançou toda a sua meta.'
-                          : `Faltam ${formatarMoeda(num(dashApi!.faltaParaMeta))} para atingir sua meta.`}
-                    </p>
+
+                    {metaDeHojeDashboard?.status === 'sem_meta' ? (
+                      <>
+                        <p className="text-3xl font-bold text-foreground mt-0.5">—</p>
+                        <p className="text-xs text-muted-foreground leading-tight mt-1">
+                          {metaDeHojeDashboard.descricao}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2 h-8"
+                          onClick={() => navigate('/metas')}
+                        >
+                          Configurar meta
+                        </Button>
+                      </>
+                    ) : metaDeHojeDashboard?.status === 'sem_dias' ? (
+                      <>
+                        <p className="text-3xl font-bold text-foreground mt-0.5">—</p>
+                        <p className="text-xs text-muted-foreground leading-tight mt-1">
+                          {metaDeHojeDashboard.descricao}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2 h-8"
+                          onClick={() => navigate('/metas')}
+                        >
+                          Configurar dias
+                        </Button>
+                      </>
+                    ) : metaDeHojeDashboard?.status === 'meta_atingida' ? (
+                      <>
+                        <p className="text-3xl font-bold text-success mt-0.5">100%</p>
+                        <p className="text-xs text-muted-foreground leading-tight mt-1">
+                          Por dia trabalhado para atingir a meta.
+                        </p>
+                        <p className="text-xs text-success leading-tight mt-1">
+                          {metaDeHojeDashboard.mensagem}
+                        </p>
+                      </>
+                    ) : metaDeHojeDashboard?.status === 'meta_ultrapassada' ? (
+                      <>
+                        <p className="text-3xl font-bold text-success mt-0.5">
+                          {formatarPorcentagem(metaDeHojeDashboard.percentualAtingido)}
+                        </p>
+                        <p className="text-xs text-muted-foreground leading-tight mt-1">
+                          Por dia trabalhado para atingir a meta.
+                        </p>
+                        <p className="text-xs text-success leading-tight mt-1">
+                          {metaDeHojeDashboard.mensagem}
+                        </p>
+                      </>
+                    ) : metaDeHojeDashboard?.status === 'periodo_encerrado' ? (
+                      <>
+                        <p className="text-3xl font-bold text-foreground mt-0.5">—</p>
+                        <p className="text-xs text-muted-foreground leading-tight mt-1">
+                          Por dia trabalhado para atingir a meta.
+                        </p>
+                        <p className="text-xs text-attention-surface-foreground leading-tight mt-1">
+                          {metaDeHojeDashboard.mensagem}
+                        </p>
+                      </>
+                    ) : metaDeHojeDashboard ? (
+                      <>
+                        <p className="text-3xl font-bold text-foreground">
+                          {formatarMoeda(metaDeHojeDashboard.valorPrincipal ?? 0)}
+                        </p>
+                        <p className="text-xs text-muted-foreground leading-tight mt-1">
+                          Por dia trabalhado para atingir a meta.
+                        </p>
+                        {metaDeHojeDashboard.complemento && (
+                          <p className="text-xs text-muted-foreground leading-tight mt-1">
+                            {metaDeHojeDashboard.complemento}
+                          </p>
+                        )}
+                      </>
+                    ) : null}
                   </div>
                 </div>
               </CardContent>
