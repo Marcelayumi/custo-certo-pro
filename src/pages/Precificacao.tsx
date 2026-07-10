@@ -30,7 +30,8 @@ import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { atualizarPayloadApiFromForm, type ProdutoListItem } from '@/lib/api/productMappers';
 import { updateProduct } from '@/services/api/productService';
-import { PRODUCTS_API_QUERY_KEY } from '@/lib/products/queryKeys';
+import { productsApiQueryKey } from '@/lib/products/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
 import {
   calcularCustosUnitariosComerciais,
   custoFixoRateadoPorUnidade,
@@ -133,6 +134,7 @@ export default function Precificacao() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
   const {
     produtos,
     fichas,
@@ -254,7 +256,9 @@ export default function Precificacao() {
         return;
       }
 
-      void atualizarConfiguracaoNegocioSerializado(queryClient, {
+      if (!tenantId) return;
+
+      void atualizarConfiguracaoNegocioSerializado(queryClient, tenantId, {
         salario_producao: totalPersistido,
         dias_producao_mes: diasPersistidos,
         horas_producao_dia: horasPersistidas,
@@ -270,6 +274,7 @@ export default function Precificacao() {
     diasInput,
     horasInput,
     negocioId,
+    tenantId,
     queryClient,
     salarioProducao,
     diasProducaoMes,
@@ -612,7 +617,9 @@ export default function Precificacao() {
           { version: item.version, ativo: item.ativo ?? true },
         ),
       );
-      await queryClient.invalidateQueries({ queryKey: PRODUCTS_API_QUERY_KEY });
+      if (tenantId) {
+        await queryClient.invalidateQueries({ queryKey: productsApiQueryKey(tenantId) });
+      }
       setPrecoSimulado(precoSugerido);
       setModoPrecificacao('preco');
       toast.success('Preço de venda atualizado com sucesso.');

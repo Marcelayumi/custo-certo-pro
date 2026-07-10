@@ -21,6 +21,7 @@ import { ptBR } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { custoFixoRateadoPorUnidade, totalCustosFixosEfetivo as calcTotalCustosFixosEfetivo } from '@/lib/precificacao/custoUnitarioComercial';
 import { atualizarConfiguracaoNegocioSerializado } from '@/lib/custos/atualizarConfiguracaoNegocio';
+import { useTenantId } from '@/lib/auth/tenantScope';
 import {
   AjudaRateioCustosFixosCollapsible,
   AvisoVolumeMensalBaixo,
@@ -76,6 +77,7 @@ const SUGESTOES_PERCENTUAL: Record<string, { min: number; max: number; padrao: n
 
 export default function Custos() {
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
   const { custosFixos, totalCustosFixos, isLoading: loadingFixos, atualizar: atualizarFixo, adicionar: adicionarFixo, remover: removerFixo } = useCustosFixos();
   const { custosVariaveis, isLoading: loadingVariaveis, atualizar: atualizarVariavel, adicionar: adicionarVariavel, remover: removerVariavel } = useDespesasVariaveis();
   const {
@@ -186,7 +188,10 @@ export default function Custos() {
 
       setVolumeSalvoStatus('saving');
       try {
-        await atualizarConfiguracaoNegocioSerializado(queryClient, {
+        if (!tenantId) {
+          throw new Error('Sessão inválida. Faça login novamente.');
+        }
+        await atualizarConfiguracaoNegocioSerializado(queryClient, tenantId, {
           volumeVendasMensalEstimado: normalizado,
         });
         ultimoVolumeSalvo.current = normalizado;
@@ -200,7 +205,7 @@ export default function Custos() {
         setVolumeSalvoStatus('error');
       }
     },
-    [queryClient],
+    [queryClient, tenantId],
   );
 
   const limparFiltro = () => {

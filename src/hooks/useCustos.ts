@@ -15,10 +15,13 @@ import {
   type DespesaVariavelLegado,
 } from '@/lib/api/custoMappers';
 import {
-  CONFIGURACAO_NEGOCIO_API_QUERY_KEY,
-  CUSTOS_FIXOS_API_QUERY_KEY,
-  DESPESAS_VARIAVEIS_API_QUERY_KEY,
+  configuracaoNegocioApiQueryKey,
+  custosFixosApiQueryKey,
+  despesasVariaveisApiQueryKey,
 } from '@/lib/custos/queryKeys';
+import { mesesComDadosQueryKey } from '@/lib/faturamento/queryKeys';
+import { relatorioTodosMesesQueryKey } from '@/lib/relatorios/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
 import {
   createCustoFixo,
   deleteCustoFixo,
@@ -44,24 +47,28 @@ import type { Configuracao } from '@/types';
 
 export function useCustosFixos() {
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
+  const queryKey = custosFixosApiQueryKey(tenantId ?? '__no-tenant__');
 
   const { data: custosFixos = [], isLoading } = useQuery({
-    queryKey: CUSTOS_FIXOS_API_QUERY_KEY,
+    queryKey,
     queryFn: async () => {
       const list = await fetchCustosFixos();
       return list.map(custoFixoApiParaLegado);
     },
+    enabled: !!tenantId,
     retry: apiQueryRetry,
   });
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: CUSTOS_FIXOS_API_QUERY_KEY });
-    queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+    if (!tenantId) return;
+    queryClient.invalidateQueries({ queryKey: custosFixosApiQueryKey(tenantId) });
+    queryClient.invalidateQueries({ queryKey: relatorioTodosMesesQueryKey(tenantId) });
   };
 
   const atualizarMutation = useMutation({
     mutationFn: async (dados: Partial<CustoFixoLegado> & { id: string }) => {
-      const currentList = queryClient.getQueryData<CustoFixoLegado[]>(CUSTOS_FIXOS_API_QUERY_KEY) ?? [];
+      const currentList = queryClient.getQueryData<CustoFixoLegado[]>(queryKey) ?? [];
       const currentLegado = currentList.find((c) => c.id === dados.id);
       if (!currentLegado) {
         const fetched = await fetchCustosFixos();
@@ -139,21 +146,24 @@ export function useCustosFixos() {
 /** Despesas operacionais (compras) — API Java. Usado pela tela Custos. */
 export function useDespesasVariaveis() {
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
+  const queryKey = despesasVariaveisApiQueryKey(tenantId ?? '__no-tenant__');
 
   const { data: custosVariaveis = [], isLoading } = useQuery({
-    queryKey: DESPESAS_VARIAVEIS_API_QUERY_KEY,
+    queryKey,
     queryFn: async () => {
       const list = await fetchDespesasVariaveis();
       return list.map(despesaVariavelApiParaLegado);
     },
+    enabled: !!tenantId,
     retry: apiQueryRetry,
   });
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: DESPESAS_VARIAVEIS_API_QUERY_KEY });
-    queryClient.invalidateQueries({ queryKey: ['despesas-variaveis'] });
-    queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
-    queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+    if (!tenantId) return;
+    queryClient.invalidateQueries({ queryKey: despesasVariaveisApiQueryKey(tenantId) });
+    queryClient.invalidateQueries({ queryKey: mesesComDadosQueryKey(tenantId) });
+    queryClient.invalidateQueries({ queryKey: relatorioTodosMesesQueryKey(tenantId) });
   };
 
   const atualizarMutation = useMutation({
@@ -213,15 +223,21 @@ export function useDespesasVariaveis() {
 
 export function useConfiguracoes() {
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
+  const queryKey = configuracaoNegocioApiQueryKey(tenantId ?? '__no-tenant__');
 
   const { data: configApi, isLoading } = useQuery({
-    queryKey: CONFIGURACAO_NEGOCIO_API_QUERY_KEY,
+    queryKey,
     queryFn: fetchConfiguracaoNegocio,
+    enabled: !!tenantId,
     retry: apiQueryRetry,
   });
 
   const atualizarMutation = useMutation({
     mutationFn: async ({ chave, valor }: { chave: string; valor: string }) => {
+      if (!tenantId) {
+        throw new Error('Sessão inválida. Faça login novamente.');
+      }
       const partial: Parameters<typeof buildConfiguracaoNegocioUpdateApi>[1] = {};
       if (chave === 'vendas_mensais') {
         partial.vendas_mensais = parseInt(valor, 10) || 0;
@@ -232,14 +248,18 @@ export function useConfiguracoes() {
       } else if (chave === 'fator_premium') {
         partial.fator_premium = parseFloat(valor);
       }
-      return atualizarConfiguracaoNegocioSerializado(queryClient, partial);
+      return atualizarConfiguracaoNegocioSerializado(queryClient, tenantId, partial);
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(CONFIGURACAO_NEGOCIO_API_QUERY_KEY, data);
+      if (tenantId) {
+        queryClient.setQueryData(configuracaoNegocioApiQueryKey(tenantId), data);
+      }
     },
     onError: (error) => {
       console.error('Erro ao atualizar configuração:', error);
-      queryClient.invalidateQueries({ queryKey: CONFIGURACAO_NEGOCIO_API_QUERY_KEY });
+      if (tenantId) {
+        queryClient.invalidateQueries({ queryKey: configuracaoNegocioApiQueryKey(tenantId) });
+      }
       toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
     },
   });

@@ -31,7 +31,8 @@ import { dispatchFichaSavedEvent } from '@/lib/events/catalogEvents';
 import { logFichaSaveApi } from '@/lib/fichas/fichaCatalogLog';
 
 import { invalidateFichaCatalogQueries } from '@/lib/fichas/invalidateCatalog';
-import { PRODUCTS_API_QUERY_KEY } from '@/lib/products/queryKeys';
+import { productsApiQueryKey } from '@/lib/products/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
 
 import { saveFichaTecnicaApi } from '@/services/api/fichaTecnicaService';
 
@@ -58,8 +59,8 @@ export type SalvarFichaInput = {
 
 
 export function useFichaTecnicaSave() {
-
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
 
 
 
@@ -93,12 +94,13 @@ export function useFichaTecnicaSave() {
 
 
 
-      if (input.produto) {
+      if (input.produto && tenantId) {
         const body = atualizarTempoProducaoPayload(input.produto, tempoMinutos);
         const updatedProduto = await updateProduct(input.produto_id, body);
         logApi('ficha-write', `PUT /produtos/${input.produto_id} — tempoProducaoMinutos=${tempoMinutos}`);
 
-        queryClient.setQueryData<ProdutoListItem[]>(PRODUCTS_API_QUERY_KEY, (old) => {
+        const productsKey = productsApiQueryKey(tenantId);
+        queryClient.setQueryData<ProdutoListItem[]>(productsKey, (old) => {
           if (!old) return old;
           const mapped = productApiParaLegado(updatedProduto);
           return old.map((p) => (p.id === mapped.id ? mapped : p));
@@ -114,8 +116,9 @@ export function useFichaTecnicaSave() {
     retry: 1,
 
     onSuccess: (_data, variables) => {
-
-      invalidateFichaCatalogQueries(queryClient, variables.produto_id);
+      if (tenantId) {
+        invalidateFichaCatalogQueries(queryClient, tenantId, variables.produto_id);
+      }
 
       logFichaSaveApi(variables.produto_id);
 

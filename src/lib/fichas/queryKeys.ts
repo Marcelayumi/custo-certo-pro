@@ -1,9 +1,12 @@
-/** React Query — fichas técnicas (API Java, leitura). */
-export const TECHNICAL_SHEETS_API_QUERY_KEY = ['technical-sheets-api'] as const;
+import { scopeQueryKey, type TenantId } from '@/lib/auth/tenantScope';
 
-/** GET /produtos/{id}/ficha-tecnica — detalhe para edição. */
-export const FICHA_TECNICA_DETAIL_QUERY_KEY_PREFIX = ['ficha-tecnica-detail'] as const;
+const TECHNICAL_SHEETS_API_BASE = ['technical-sheets-api'] as const;
+const FICHA_TECNICA_DETAIL_BASE = ['ficha-tecnica-detail'] as const;
 
-export function fichaTecnicaDetailQueryKey(produtoId: string) {
-  return [...FICHA_TECNICA_DETAIL_QUERY_KEY_PREFIX, produtoId] as const;
+export function technicalSheetsApiQueryKey(tenantId: TenantId) {
+  return scopeQueryKey(TECHNICAL_SHEETS_API_BASE, tenantId);
+}
+
+export function fichaTecnicaDetailQueryKey(tenantId: TenantId, produtoId: string) {
+  return [...scopeQueryKey(FICHA_TECNICA_DETAIL_BASE, tenantId), produtoId] as const;
 }

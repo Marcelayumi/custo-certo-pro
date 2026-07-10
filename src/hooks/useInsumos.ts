@@ -15,8 +15,9 @@ import {
   type InsumoListItem,
 } from '@/lib/api/insumoMappers';
 import { logInsumoCatalogConsistency } from '@/lib/insumos/insumoCatalogLog';
-import { INSUMOS_API_QUERY_KEY } from '@/lib/insumos/queryKeys';
-import { TECHNICAL_SHEETS_API_QUERY_KEY } from '@/lib/fichas/queryKeys';
+import { insumosApiQueryKey } from '@/lib/insumos/queryKeys';
+import { technicalSheetsApiQueryKey } from '@/lib/fichas/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
 import {
   createInsumo,
   deleteInsumo,
@@ -36,6 +37,8 @@ export type InsumoInput = {
 /** Ponto único: Ingredientes, Ficha Técnica e catálogo. */
 export function useInsumos() {
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
+  const queryKey = insumosApiQueryKey(tenantId ?? '__no-tenant__');
 
   const {
     data: insumos = [],
@@ -44,12 +47,13 @@ export function useInsumos() {
     refetch,
     isFetching,
   } = useQuery({
-    queryKey: INSUMOS_API_QUERY_KEY,
+    queryKey,
     queryFn: async () => {
       const list = await fetchInsumos();
       logApi('insumos', `GET /insumos — ${list.length} item(ns)`);
       return list.map(insumoApiParaLegado);
     },
+    enabled: !!tenantId,
     retry: apiQueryRetry,
     staleTime: 60_000,
   });
@@ -74,7 +78,9 @@ export function useInsumos() {
       return insumoApiParaLegado(created);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: INSUMOS_API_QUERY_KEY });
+      if (tenantId) {
+        queryClient.invalidateQueries({ queryKey: insumosApiQueryKey(tenantId) });
+      }
       toast.success('Salvo com sucesso');
     },
     onError: (err) => {
@@ -90,13 +96,15 @@ export function useInsumos() {
       const { id, version, ativo, ...form } = input;
       const updated = await updateInsumo(
         id,
-        atualizarPayloadApiFromForm(form, { version, ativo })
+        atualizarPayloadApiFromForm(form, { version, ativo }),
       );
       return insumoApiParaLegado(updated);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: INSUMOS_API_QUERY_KEY });
-      queryClient.invalidateQueries({ queryKey: TECHNICAL_SHEETS_API_QUERY_KEY });
+      if (tenantId) {
+        queryClient.invalidateQueries({ queryKey: insumosApiQueryKey(tenantId) });
+        queryClient.invalidateQueries({ queryKey: technicalSheetsApiQueryKey(tenantId) });
+      }
       toast.success('Alterações atualizadas');
     },
     onError: (err) => {
@@ -110,7 +118,9 @@ export function useInsumos() {
       await deleteInsumo(id);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: INSUMOS_API_QUERY_KEY });
+      if (tenantId) {
+        queryClient.invalidateQueries({ queryKey: insumosApiQueryKey(tenantId) });
+      }
       toast.success('Item excluído com sucesso');
     },
     onError: (err) => {

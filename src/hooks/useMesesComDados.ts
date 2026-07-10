@@ -3,14 +3,19 @@ import { format, startOfMonth, subMonths } from 'date-fns';
 import { apiQueryRetry } from '@/hooks/apiQueryRetry';
 import { fetchDespesasVariaveis } from '@/services/api/despesaVariavelService';
 import { fetchFaturamentoMes } from '@/services/api/faturamentoService';
+import { mesesComDadosQueryKey } from '@/lib/faturamento/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
 
 /**
  * Retorna meses com pelo menos um lançamento (faturamento ou despesa variável).
  * Usado pelo seletor de meses em Relatórios.
  */
 export function useMesesComDados() {
+  const tenantId = useTenantId();
+  const queryKey = mesesComDadosQueryKey(tenantId ?? '__no-tenant__');
+
   const { data: meses = [], isLoading } = useQuery({
-    queryKey: ['meses-com-dados'],
+    queryKey,
     queryFn: async () => {
       const mesesSet = new Set<string>();
       const hoje = new Date();
@@ -47,6 +52,7 @@ export function useMesesComDados() {
           return startOfMonth(new Date(y, m - 1, 1));
         });
     },
+    enabled: !!tenantId,
     retry: apiQueryRetry,
   });
 

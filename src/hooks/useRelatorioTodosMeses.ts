@@ -7,20 +7,23 @@ import {
 } from '@/lib/api/relatorioMappers';
 import { fetchDemonstrativoMensal } from '@/services/api/relatorioService';
 import type { RelatorioMensalItem } from '@/types/relatorio';
+import { relatorioTodosMesesQueryKey } from '@/lib/relatorios/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
 
 export type { RelatorioMensalItem };
 
 const MESES_HISTORICO = 24;
-
-export const RELATORIO_TODOS_MESES_QUERY_KEY = ['relatorio-todos-meses', 'api'] as const;
 
 /**
  * Relatório agregado por mês via API Java.
  * Consulta os últimos 24 meses em paralelo (GET /relatorios/mensais/{mes}).
  */
 export function useRelatorioTodosMeses() {
+  const tenantId = useTenantId();
+  const queryKey = relatorioTodosMesesQueryKey(tenantId ?? '__no-tenant__');
+
   const { data: relatorioPorMes = [], isLoading } = useQuery({
-    queryKey: RELATORIO_TODOS_MESES_QUERY_KEY,
+    queryKey,
     queryFn: async () => {
       const hoje = new Date();
       const meses = Array.from({ length: MESES_HISTORICO }, (_, i) =>
@@ -36,6 +39,7 @@ export function useRelatorioTodosMeses() {
         .map(demonstrativoApiParaRelatorioMensal)
         .sort((a, b) => b.mesKey.localeCompare(a.mesKey));
     },
+    enabled: !!tenantId,
     retry: apiQueryRetry,
   });
 

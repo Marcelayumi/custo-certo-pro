@@ -9,10 +9,11 @@ import {
   fichaApiParaFichaLegado,
   fichaApiResumoParaLegado,
 } from '@/lib/api/fichaTecnicaMappers';
-import { TECHNICAL_SHEETS_API_QUERY_KEY } from '@/lib/fichas/queryKeys';
+import { technicalSheetsApiQueryKey } from '@/lib/fichas/queryKeys';
 import type { FichaResumo } from '@/lib/products/enrichProdutos';
 import { fetchFichasTecnicasResumo } from '@/services/api/fichaTecnicaService';
 import { apiQueryRetry } from '@/hooks/apiQueryRetry';
+import { useTenantId } from '@/lib/auth/tenantScope';
 import type { FichaTecnica } from '@/types';
 
 export type FichaLegado = FichaTecnica & {
@@ -24,13 +25,17 @@ export type FichaLegado = FichaTecnica & {
 };
 
 export function useTechnicalSheets() {
+  const tenantId = useTenantId();
+  const queryKey = technicalSheetsApiQueryKey(tenantId ?? '__no-tenant__');
+
   const apiQuery = useQuery({
-    queryKey: TECHNICAL_SHEETS_API_QUERY_KEY,
+    queryKey,
     queryFn: async ({ signal }) => {
       const list = await fetchFichasTecnicasResumo(signal);
       logApi('fichas', `GET /fichas-tecnicas — ${list.length} resumo(s)`);
       return list;
     },
+    enabled: !!tenantId,
     retry: apiQueryRetry,
     staleTime: 60_000,
   });

@@ -4,6 +4,7 @@ import type { DashboardApiResponse } from '@/types/dashboard';
 import { getApiErrorMessage } from '@/lib/api/apiError';
 import { getApiBaseUrl, logApi, logApiError } from '@/lib/api/config';
 import { ApiHttpError } from '@/services/api/apiClient';
+import { useTenantId } from '@/lib/auth/tenantScope';
 
 const RETRY_DELAY_MS = 1200;
 
@@ -26,14 +27,28 @@ export interface UseDashboardResult {
  * Dashboard executivo: GET {VITE_API_BASE_URL}/dashboard?mes=yyyy-MM
  */
 export function useDashboard(mes: string): UseDashboardResult {
+  const tenantId = useTenantId();
   const [data, setData] = useState<DashboardApiResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
+  useEffect(() => {
+    setData(null);
+    setError(null);
+    setIsLoading(!!tenantId);
+  }, [tenantId, mes]);
+
   const load = useCallback(async () => {
+    if (!tenantId) {
+      setData(null);
+      setError(null);
+      setIsLoading(false);
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
-    logApi('dashboard', `Carregando mês=${mes} base=${getApiBaseUrl()}`);
+    logApi('dashboard', `Carregando mês=${mes} tenant=${tenantId} base=${getApiBaseUrl()}`);
 
     const attempt = async (): Promise<DashboardApiResponse> => fetchDashboard(mes);
 
@@ -75,7 +90,7 @@ export function useDashboard(mes: string): UseDashboardResult {
     } finally {
       setIsLoading(false);
     }
-  }, [mes]);
+  }, [mes, tenantId]);
 
   useEffect(() => {
     void load();

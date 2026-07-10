@@ -1,37 +1,42 @@
 import type { QueryClient } from '@tanstack/react-query';
+import type { TenantId } from '@/lib/auth/tenantScope';
 import { buildConfiguracaoNegocioUpdateApi } from '@/lib/api/custoMappers';
 import {
   fetchConfiguracaoNegocio,
   updateConfiguracaoNegocio,
 } from '@/services/api/configuracaoNegocioService';
 import type { ConfiguracaoNegocioApi } from '@/types/custo';
-import { CONFIGURACAO_NEGOCIO_API_QUERY_KEY } from '@/lib/custos/queryKeys';
+import { configuracaoNegocioApiQueryKey } from '@/lib/custos/queryKeys';
 
 export type ConfiguracaoNegocioPartial = Parameters<
   typeof buildConfiguracaoNegocioUpdateApi
 >[1];
 
-/** Evita CONFLITO_VERSAO quando há saves simultâneos (tipo local + volume, etc.). */
-let updateChain: Promise<ConfiguracaoNegocioApi | void> = Promise.resolve();
+const updateChains = new Map<string, Promise<ConfiguracaoNegocioApi | void>>();
 
 /**
  * Busca a configuração mais recente, aplica o partial e atualiza o cache com a resposta (nova version).
  */
 export function atualizarConfiguracaoNegocioSerializado(
   queryClient: QueryClient,
+  tenantId: TenantId,
   partial: ConfiguracaoNegocioPartial,
 ): Promise<ConfiguracaoNegocioApi> {
+  const queryKey = configuracaoNegocioApiQueryKey(tenantId);
+
   const run = async (): Promise<ConfiguracaoNegocioApi> => {
     const current = await fetchConfiguracaoNegocio();
-    queryClient.setQueryData(CONFIGURACAO_NEGOCIO_API_QUERY_KEY, current);
+    queryClient.setQueryData(queryKey, current);
 
     const updated = await updateConfiguracaoNegocio(
       buildConfiguracaoNegocioUpdateApi(current, partial),
     );
-    queryClient.setQueryData(CONFIGURACAO_NEGOCIO_API_QUERY_KEY, updated);
+    queryClient.setQueryData(queryKey, updated);
     return updated;
   };
 
-  updateChain = updateChain.then(run, run);
-  return updateChain as Promise<ConfiguracaoNegocioApi>;
+  const previous = updateChains.get(tenantId) ?? Promise.resolve();
+  const next = previous.then(run, run);
+  updateChains.set(tenantId, next);
+  return next as Promise<ConfiguracaoNegocioApi>;
 }

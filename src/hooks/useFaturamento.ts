@@ -6,14 +6,15 @@ import {
   referenciaCalculoParaMes,
 } from '@/lib/faturamento/projecaoFaturamento';
 import { apiQueryRetry } from '@/hooks/apiQueryRetry';
-import { RELATORIO_TODOS_MESES_QUERY_KEY } from '@/hooks/useRelatorioTodosMeses';
 import { getApiErrorMessage } from '@/lib/api/apiError';
 import {
   buildFaturamentoUpsertApi,
   faturamentoApiParaLegado,
   type FaturamentoDiarioLegado,
 } from '@/lib/api/faturamentoMappers';
-import { faturamentoMesQueryKey } from '@/lib/faturamento/queryKeys';
+import { faturamentoMesQueryKey, mesesComDadosQueryKey } from '@/lib/faturamento/queryKeys';
+import { relatorioTodosMesesQueryKey } from '@/lib/relatorios/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
 import {
   deleteFaturamentoDia,
   fetchFaturamentoMes,
@@ -32,11 +33,14 @@ type FaturamentoInput = {
 
 export function useFaturamento(mesReferencia: Date = new Date(), diasFuncionamentoMes = 26) {
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
   const mes = format(mesReferencia, 'yyyy-MM');
+  const queryKey = faturamentoMesQueryKey(tenantId ?? '__no-tenant__', mes);
 
   const { data: mesApiRaw, isLoading, isFetching, isPending } = useQuery({
-    queryKey: faturamentoMesQueryKey(mes),
-    queryFn: ({ queryKey }) => fetchFaturamentoMes(queryKey[2] as string),
+    queryKey,
+    queryFn: ({ queryKey: qk }) => fetchFaturamentoMes(qk[3] as string),
+    enabled: !!tenantId,
     retry: apiQueryRetry,
   });
 
@@ -46,16 +50,19 @@ export function useFaturamento(mesReferencia: Date = new Date(), diasFuncionamen
   const faturamentos: FaturamentoDiarioLegado[] = (mesApi?.dias ?? []).map(faturamentoApiParaLegado);
 
   const getFaturamentosCache = (): FaturamentoDiarioLegado[] => {
-    const cached = queryClient.getQueryData<FaturamentoMesApi>(faturamentoMesQueryKey(mes));
+    if (!tenantId) return [];
+    const cached = queryClient.getQueryData<FaturamentoMesApi>(
+      faturamentoMesQueryKey(tenantId, mes),
+    );
     if (!cached || cached.mes !== mes) return [];
     return (cached.dias ?? []).map(faturamentoApiParaLegado);
   };
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: faturamentoMesQueryKey(mes) });
-    queryClient.invalidateQueries({ queryKey: ['faturamento-diario'] });
-    queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
-    queryClient.invalidateQueries({ queryKey: RELATORIO_TODOS_MESES_QUERY_KEY });
+    if (!tenantId) return;
+    queryClient.invalidateQueries({ queryKey: faturamentoMesQueryKey(tenantId, mes) });
+    queryClient.invalidateQueries({ queryKey: mesesComDadosQueryKey(tenantId) });
+    queryClient.invalidateQueries({ queryKey: relatorioTodosMesesQueryKey(tenantId) });
   };
 
   const salvarMutation = useMutation({

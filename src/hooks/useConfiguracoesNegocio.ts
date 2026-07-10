@@ -7,7 +7,8 @@ import {
   atualizarConfiguracaoNegocioSerializado,
   type ConfiguracaoNegocioPartial,
 } from '@/lib/custos/atualizarConfiguracaoNegocio';
-import { CONFIGURACAO_NEGOCIO_API_QUERY_KEY } from '@/lib/custos/queryKeys';
+import { configuracaoNegocioApiQueryKey } from '@/lib/custos/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
 import { dispatchConfigNegocioSavedEvent } from '@/lib/events/catalogEvents';
 import { fetchConfiguracaoNegocio } from '@/services/api/configuracaoNegocioService';
 
@@ -42,16 +43,23 @@ function inputParaPartial(dados: ConfiguracaoNegocioUpdateInput): ConfiguracaoNe
 
 export function useConfiguracoesNegocio() {
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
+  const queryKey = configuracaoNegocioApiQueryKey(tenantId ?? '__no-tenant__');
 
   const { data: config, isLoading, error: configError, isError: configEmErro } = useQuery({
-    queryKey: CONFIGURACAO_NEGOCIO_API_QUERY_KEY,
+    queryKey,
     queryFn: fetchConfiguracaoNegocio,
+    enabled: !!tenantId,
     retry: apiQueryRetry,
   });
 
   const atualizarMutation = useMutation({
-    mutationFn: (dados: ConfiguracaoNegocioUpdateInput) =>
-      atualizarConfiguracaoNegocioSerializado(queryClient, inputParaPartial(dados)),
+    mutationFn: (dados: ConfiguracaoNegocioUpdateInput) => {
+      if (!tenantId) {
+        return Promise.reject(new Error('Sessão inválida. Faça login novamente.'));
+      }
+      return atualizarConfiguracaoNegocioSerializado(queryClient, tenantId, inputParaPartial(dados));
+    },
     onSuccess: (_data, variables) => {
       if (
         variables.meta_faturamento_mensal !== undefined ||
@@ -63,7 +71,9 @@ export function useConfiguracoesNegocio() {
     },
     onError: (error) => {
       console.error('Erro ao atualizar configurações:', error);
-      queryClient.invalidateQueries({ queryKey: CONFIGURACAO_NEGOCIO_API_QUERY_KEY });
+      if (tenantId) {
+        queryClient.invalidateQueries({ queryKey: configuracaoNegocioApiQueryKey(tenantId) });
+      }
       toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
     },
   });

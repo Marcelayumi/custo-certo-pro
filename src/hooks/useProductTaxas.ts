@@ -4,8 +4,8 @@ import { logApi } from '@/lib/api/config';
 import { fetchProductTaxasVenda, replaceProductTaxasVenda } from '@/services/api/productService';
 import { fetchTaxasVenda } from '@/services/api/taxaVendaService';
 import type { TaxaVendaTipoApi } from '@/types/product';
-
-export const TAXAS_VENDA_API_QUERY_KEY = ['taxas-venda-api'] as const;
+import { taxasVendaApiQueryKey } from '@/lib/taxas/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
 
 export interface TaxaVendaLegado {
   id: string;
@@ -45,8 +45,10 @@ export function taxaVendaApiParaLegado(t: {
 
 /** Taxas percentuais ativas do catálogo Java (checkboxes em Produtos / simulação em Precificação). */
 export function useProductTaxasCatalogo() {
+  const tenantId = useTenantId();
+
   return useQuery({
-    queryKey: TAXAS_VENDA_API_QUERY_KEY,
+    queryKey: taxasVendaApiQueryKey(tenantId ?? '__no-tenant__', 'catalogo'),
     queryFn: async () => {
       const list = await fetchTaxasVenda();
       const percentuais = list
@@ -55,18 +57,22 @@ export function useProductTaxasCatalogo() {
       logApi('taxas-venda', `${percentuais.length} taxa(s) percentual(is) ativa(s)`);
       return percentuais;
     },
+    enabled: !!tenantId,
     retry: apiQueryRetry,
   });
 }
 
 /** Todas as taxas ativas do catálogo Java. */
 export function useTaxasVendaAtivas() {
+  const tenantId = useTenantId();
+
   return useQuery({
-    queryKey: [...TAXAS_VENDA_API_QUERY_KEY, 'todas'] as const,
+    queryKey: taxasVendaApiQueryKey(tenantId ?? '__no-tenant__', 'todas'),
     queryFn: async () => {
       const list = await fetchTaxasVenda();
       return list.filter((t) => t.ativa).map(taxaVendaApiParaLegado);
     },
+    enabled: !!tenantId,
     retry: apiQueryRetry,
   });
 }

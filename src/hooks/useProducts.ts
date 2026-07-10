@@ -19,12 +19,11 @@ import {
 } from '@/services/api/productService';
 import type { CategoriaProduto, TipoProduto } from '@/types';
 import { apiQueryRetry } from '@/hooks/apiQueryRetry';
-import { PRODUCTS_API_QUERY_KEY } from '@/lib/products/queryKeys';
-import { TECHNICAL_SHEETS_API_QUERY_KEY } from '@/lib/fichas/queryKeys';
+import { useTenantId } from '@/lib/auth/tenantScope';
+import { productsApiQueryKey } from '@/lib/products/queryKeys';
+import { technicalSheetsApiQueryKey } from '@/lib/fichas/queryKeys';
 
-export { PRODUCTS_API_QUERY_KEY } from '@/lib/products/queryKeys';
-
-const QUERY_KEY = PRODUCTS_API_QUERY_KEY;
+export { productsApiQueryKey } from '@/lib/products/queryKeys';
 
 export type ProdutoInput = {
   nome: string;
@@ -42,6 +41,8 @@ export type ProdutoInput = {
 /** Ponto único para a tela de Produtos e demais consumidores. */
 export function useProducts() {
   const queryClient = useQueryClient();
+  const tenantId = useTenantId();
+  const queryKey = productsApiQueryKey(tenantId ?? '__no-tenant__');
 
   const {
     data: produtos = [],
@@ -50,12 +51,13 @@ export function useProducts() {
     refetch,
     isFetching,
   } = useQuery({
-    queryKey: QUERY_KEY,
+    queryKey,
     queryFn: async () => {
       const list = await fetchProducts();
       logApi('products', `GET /produtos — ${list.length} item(ns)`);
       return list.map(productApiParaLegado);
     },
+    enabled: !!tenantId,
     retry: apiQueryRetry,
     staleTime: 60_000,
   });
@@ -67,7 +69,9 @@ export function useProducts() {
       return productApiParaLegado(created);
     },
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      if (tenantId) {
+        queryClient.invalidateQueries({ queryKey: productsApiQueryKey(tenantId) });
+      }
       if (!variables.skipDefaultToast) {
         toast.success('Salvo com sucesso');
       }
@@ -87,12 +91,14 @@ export function useProducts() {
       const { id, version, ativo, ...form } = input;
       const updated = await updateProduct(
         id,
-        atualizarPayloadApiFromForm(form, { version, ativo })
+        atualizarPayloadApiFromForm(form, { version, ativo }),
       );
       return productApiParaLegado(updated);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      if (tenantId) {
+        queryClient.invalidateQueries({ queryKey: productsApiQueryKey(tenantId) });
+      }
       toast.success('Alterações atualizadas');
     },
     onError: (err) => {
@@ -106,8 +112,10 @@ export function useProducts() {
       await deleteProduct(id);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEY });
-      queryClient.invalidateQueries({ queryKey: TECHNICAL_SHEETS_API_QUERY_KEY });
+      if (tenantId) {
+        queryClient.invalidateQueries({ queryKey: productsApiQueryKey(tenantId) });
+        queryClient.invalidateQueries({ queryKey: technicalSheetsApiQueryKey(tenantId) });
+      }
       toast.success('Item excluído com sucesso');
     },
     onError: (err) => {
