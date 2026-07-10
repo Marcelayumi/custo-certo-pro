@@ -1,11 +1,13 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { Calculator, AlertTriangle, Edit3, Info, Save, Users, Check, X, Sparkles, Settings2, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Edit3, Info, Save, Check, X, Sparkles, Settings2, ChevronDown, ChevronUp, Package } from 'lucide-react';
+import { SecaoMaoDeObra } from '@/components/precificacao/SecaoMaoDeObra';
+import { PainelAtencaoPrecificacao } from '@/components/precificacao/PainelAtencaoPrecificacao';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
+import { useProductHealth } from '@/hooks/useProductHealth';
 import { loadProductTaxasSimuladas, mergeTaxasSimulacao, useProductTaxasCatalogo } from '@/hooks/useProductTaxas';
 import { useCustosFixos } from '@/hooks/useCustos';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -38,6 +40,16 @@ import {
   tempoProducaoMinutos,
   totalCustosFixosEfetivo,
 } from '@/lib/precificacao/custoUnitarioComercial';
+import {
+  calcularResumoPrecificacao,
+  filtrarProdutosPainel,
+  mensagemContextualFiltroPrecificacao,
+  prioridadePrecificacao,
+  produtoTemFicha,
+  rotuloTempoPreparoCatalogo,
+  type FiltroPrecificacao,
+  type ProdutoPainelPrecificacao,
+} from '@/lib/precificacao/painelPrecificacao';
 import {
   AjudaRateioCustosFixosCollapsible,
   FormulaCustoFixoPorUnidade,
@@ -158,7 +170,9 @@ export default function Precificacao() {
   const [salvandoPreco, setSalvandoPreco] = useState(false);
   const [simuladorAberto, setSimuladorAberto] = useState(false);
   const [estrategiaAberta, setEstrategiaAberta] = useState(false);
-  
+  const [busca, setBusca] = useState('');
+  const [filtroPrecificacao, setFiltroPrecificacao] = useState<FiltroPrecificacao>('todos');
+
   const [produtoSelecionadoId, setProdutoSelecionadoId] = useState<string>('');
   const [precoSimulado, setPrecoSimulado] = useState<number>(0);
   const [lucroDesejadoReais, setLucroDesejadoReais] = useState<number>(0);
@@ -167,8 +181,10 @@ export default function Precificacao() {
   const [editandoTaxas, setEditandoTaxas] = useState(false);
   const [incluirCustoFixo, setIncluirCustoFixo] = useState(false);
   const areaPrecificacaoRef = useRef<HTMLDivElement>(null);
+  const listaProdutosRef = useRef<HTMLDivElement>(null);
   const produtoUrlAplicado = useRef<string | null>(null);
   const scrollPrecificacaoPendente = useRef(false);
+  const maoObraConfiguradaAnterior = useRef<boolean | null>(null);
   
   // Mão de obra — equipe de produção
   const [participantes, setParticipantes] = useState<ParticipanteProducao[]>([
@@ -208,10 +224,63 @@ export default function Precificacao() {
 
   const totalEquipe = useMemo(() => totalEquipeProducao(participantes), [participantes]);
   const totalParticipantes = participantes.length;
+  const maoObraConfigurada = totalEquipe > 0 && diasInput > 0 && horasInput > 0;
 
   const horasMensaisCalc = diasInput * horasInput;
   const custoHoraCalc = horasMensaisCalc > 0 ? totalEquipe / horasMensaisCalc : 0;
   const custoMinutoCalc = custoHoraCalc / 60;
+
+  const { porProdutoId: saudePorProduto } = useProductHealth(produtos, fichas, null, false);
+
+  const produtosPainel = useMemo<ProdutoPainelPrecificacao[]>(
+    () =>
+      produtos.map((produto) => {
+        const temFicha = produtoTemFicha(produto, fichas);
+        const saude = saudePorProduto.get(produto.id);
+        return {
+          ...produto,
+          temFicha,
+          prioridade: prioridadePrecificacao(produto, temFicha, saude),
+        };
+      }),
+    [produtos, fichas, saudePorProduto],
+  );
+
+  const resumoPrecificacao = useMemo(
+    () => calcularResumoPrecificacao(produtosPainel, saudePorProduto),
+    [produtosPainel, saudePorProduto],
+  );
+
+  const produtosFiltrados = useMemo(
+    () => filtrarProdutosPainel(produtosPainel, filtroPrecificacao, busca, saudePorProduto),
+    [produtosPainel, filtroPrecificacao, busca, saudePorProduto],
+  );
+
+  const mensagemAtencao = useMemo(
+    () => mensagemContextualFiltroPrecificacao(filtroPrecificacao, resumoPrecificacao),
+    [filtroPrecificacao, resumoPrecificacao],
+  );
+
+  const rotuloTempoPreparo = useMemo(
+    () => rotuloTempoPreparoCatalogo(produtos, fichas),
+    [produtos, fichas],
+  );
+
+  const todosVendidosSemFicha =
+    resumoPrecificacao.cadastrados > 0 && resumoPrecificacao.semFicha === resumoPrecificacao.cadastrados;
+
+  useEffect(() => {
+    const agoraConfigurada = maoObraConfigurada;
+    const eraConfigurada = maoObraConfiguradaAnterior.current;
+    if (eraConfigurada === false && agoraConfigurada) {
+      setMaoObraAberta(false);
+      toast.success('Mão de obra salva com sucesso.');
+      window.setTimeout(() => {
+        listaProdutosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 150);
+    }
+    maoObraConfiguradaAnterior.current = agoraConfigurada;
+  }, [maoObraConfigurada]);
 
   const atualizarParticipante = useCallback(
     (id: string, patch: Partial<Pick<ParticipanteProducao, 'nome' | 'valorMensal'>>) => {
@@ -285,22 +354,6 @@ export default function Precificacao() {
     return produtos.find(p => p.id === produtoSelecionadoId);
   }, [produtos, produtoSelecionadoId]);
 
-  const produtosValidos = useMemo(() => {
-    return produtos.filter(p => {
-      if (p.tipo === 'revenda') return p.custo_compra && Number(p.custo_compra) > 0;
-      return fichas.some(f => f.produto_id === p.id);
-    });
-  }, [produtos, fichas]);
-
-  const produtosVendidos = useMemo(
-    () => produtosValidos.filter((p) => p.tipo !== 'preparo'),
-    [produtosValidos],
-  );
-  const insumosProduzidos = useMemo(
-    () => produtosValidos.filter((p) => p.tipo === 'preparo'),
-    [produtosValidos],
-  );
-
   const fichaTecnica = useMemo(() => 
     fichas.find(f => f.produto_id === produtoSelecionadoId),
     [fichas, produtoSelecionadoId]
@@ -330,6 +383,18 @@ export default function Precificacao() {
       void aplicarTaxasAoProduto(id);
     }
   }, [produtos, taxasVendaApi]);
+
+  const selecionarProduto = useCallback(
+    (id: string) => {
+      handleProdutoChange(id);
+      scrollPrecificacaoPendente.current = true;
+    },
+    [handleProdutoChange],
+  );
+
+  const irParaFichaTecnica = useCallback(() => {
+    navigate('/fichas-tecnicas');
+  }, [navigate]);
 
   useEffect(() => {
     const produtoId = searchParams.get(PRECIFICACAO_PRODUTO_QUERY);
@@ -621,7 +686,6 @@ export default function Precificacao() {
         await queryClient.invalidateQueries({ queryKey: productsApiQueryKey(tenantId) });
       }
       setPrecoSimulado(precoSugerido);
-      setModoPrecificacao('preco');
       toast.success('Preço de venda atualizado com sucesso.');
     } catch {
       toast.error('Não foi possível atualizar o preço. Tente novamente.');
@@ -642,17 +706,17 @@ export default function Precificacao() {
     );
   }
 
-  if (produtosValidos.length === 0) {
+  if (produtos.length === 0) {
     return (
       <div className="space-y-6 animate-fade-in">
-        <h1 className="page-header">Precificar Produto</h1>
+        <h1 className="page-header">Precificação</h1>
         <EmptyState
-          icon={Calculator}
-          titulo="Nenhum produto para precificar"
-          descricao="Para calcular a precificação, cadastre a ficha técnica dos seus produtos ou o custo de compra para produtos de revenda."
+          icon={Package}
+          titulo="Nenhum produto cadastrado"
+          descricao="Cadastre produtos para começar a precificar."
           acao={{
-            label: 'Criar Ficha Técnica',
-            onClick: () => navigate('/fichas-tecnicas'),
+            label: 'Ir para Produtos',
+            onClick: () => navigate('/produtos'),
           }}
         />
       </div>
@@ -662,64 +726,56 @@ export default function Precificacao() {
   return (
     <div className="space-y-6 animate-fade-in pb-8">
       <div>
-        <h1 className="page-header mb-1">Precificar Produto</h1>
+        <h1 className="page-header mb-1">Precificação</h1>
         <p className="text-sm text-muted-foreground">
-          Quanto devo cobrar para vender com lucro?
+          O que preciso precificar agora?
         </p>
       </div>
 
-      {/* 1. Seleção do produto */}
-      <Card>
-        <CardContent className="pt-6 space-y-3">
-          <div>
-            <Label className="input-label">O que deseja precificar?</Label>
-            <Select value={produtoSelecionadoId} onValueChange={handleProdutoChange}>
-              <SelectTrigger className="bg-background">
-                <SelectValue placeholder="Escolha um produto ou insumo" />
-              </SelectTrigger>
-              <SelectContent className="bg-popover border shadow-lg">
-                {produtosVendidos.length > 0 && (
-                  <SelectGroup>
-                    <SelectLabel>Produtos vendidos</SelectLabel>
-                    {produtosVendidos.map((produto) => (
-                      <SelectItem key={produto.id} value={produto.id}>
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex items-center gap-2">
-                            <span>{formatarNomeExibicao(produto.nome)}</span>
-                            <Badge variant="outline" className="text-xs">
-                              {getTipoBadgeCurto(produto.tipo)}
-                            </Badge>
-                          </div>
-                          <span className="text-[11px] text-muted-foreground">{getProdutoContexto(produto)}</span>
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                )}
-                {insumosProduzidos.length > 0 && (
-                  <SelectGroup>
-                    <SelectLabel>Insumos produzidos</SelectLabel>
-                    {insumosProduzidos.map((produto) => (
-                      <SelectItem key={produto.id} value={produto.id}>
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex items-center gap-2">
-                            <span>{formatarNomeExibicao(produto.nome)}</span>
-                            <Badge variant="outline" className="text-xs">Insumo</Badge>
-                          </div>
-                          <span className="text-[11px] text-muted-foreground">{getProdutoContexto(produto)}</span>
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                )}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground mt-2">
-              Produtos vendidos geram sugestão de preço. Insumos produzidos mostram o custo para uso em outras fichas.
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      <SecaoMaoDeObra
+        aberta={maoObraAberta}
+        onAbertaChange={setMaoObraAberta}
+        configurada={maoObraConfigurada}
+        totalParticipantes={totalParticipantes}
+        totalEquipe={totalEquipe}
+        custoMinutoCalc={custoMinutoCalc}
+        custoHoraCalc={custoHoraCalc}
+        participantes={participantes}
+        diasInput={diasInput}
+        horasInput={horasInput}
+        rotuloTempoPreparo={rotuloTempoPreparo}
+        isRevendaSelecionado={isRevenda}
+        onAtualizarParticipante={atualizarParticipante}
+        onAdicionarParticipante={adicionarParticipante}
+        onRemoverParticipante={removerParticipante}
+        onDiasChange={(valor) => {
+          participantesEmEdicao.current = true;
+          setDiasInput(valor);
+        }}
+        onHorasChange={(valor) => {
+          participantesEmEdicao.current = true;
+          setHorasInput(valor);
+        }}
+      />
+
+      <div ref={listaProdutosRef} className="scroll-mt-6">
+        <PainelAtencaoPrecificacao
+          busca={busca}
+          onBuscaChange={setBusca}
+          filtro={filtroPrecificacao}
+          onFiltroChange={setFiltroPrecificacao}
+          resumo={resumoPrecificacao}
+          mensagem={mensagemAtencao}
+          produtos={produtosFiltrados}
+          saudePorProduto={saudePorProduto}
+          produtoSelecionadoId={produtoSelecionadoId}
+          onSelecionarProduto={selecionarProduto}
+          onCriarFicha={irParaFichaTecnica}
+          todosSemFicha={todosVendidosSemFicha && filtroPrecificacao !== 'sem-ficha'}
+          onIrProdutos={() => navigate('/produtos')}
+          onIrFichas={irParaFichaTecnica}
+        />
+      </div>
 
       {produtoSelecionado && (
         <div ref={areaPrecificacaoRef} className="scroll-mt-6 space-y-6">
@@ -1156,221 +1212,6 @@ export default function Precificacao() {
           )}
         </div>
       )}
-
-      {/* 5. Configuração de mão de obra — recolhível no final */}
-      <Collapsible open={maoObraAberta} onOpenChange={setMaoObraAberta}>
-        <Card>
-          <CollapsibleTrigger asChild>
-            <button type="button" className="w-full text-left">
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <Users size={18} className="text-muted-foreground" />
-                    Configuração da mão de obra
-                  </CardTitle>
-                  <span className="text-xs text-muted-foreground shrink-0">
-                    {maoObraAberta ? 'Recolher' : 'Expandir'}
-                  </span>
-                </div>
-                {!maoObraAberta && (
-                  <CardDescription>
-                    Equipe de produção: {formatarMoeda(totalEquipe)}/mês · {formatarMoeda(custoMinutoCalc)} por minuto
-                  </CardDescription>
-                )}
-              </CardHeader>
-            </button>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <CardContent className="space-y-4 pt-0">
-              <div className={`rounded-lg border p-4 space-y-3 ${badgeSemantico.attention}`}>
-                <p className="text-sm font-semibold">💡 Quem deve ser considerado aqui?</p>
-                <p className="text-xs leading-relaxed">
-                  Informe apenas as pessoas que participam diretamente da produção dos produtos.
-                </p>
-                <div className="text-xs space-y-2 leading-relaxed">
-                  <p className="font-medium">Exemplos:</p>
-                  <ul className="space-y-0.5">
-                    <li>✔ confeiteira</li>
-                    <li>✔ cozinheiro</li>
-                    <li>✔ ajudante de produção</li>
-                    <li>✔ proprietário, quando também produz</li>
-                  </ul>
-                  <p className="font-medium pt-1">Não inclua:</p>
-                  <ul className="space-y-0.5">
-                    <li>✖ atendimento</li>
-                    <li>✖ caixa</li>
-                    <li>✖ administrativo</li>
-                    <li>✖ entregadores</li>
-                  </ul>
-                  <p className="pt-1">
-                    Esses custos já devem ser informados na tela de Custos e são considerados automaticamente
-                    através do rateio dos custos fixos.
-                  </p>
-                </div>
-              </div>
-
-              <p className="text-xs text-muted-foreground">
-                Esses dados são utilizados para calcular o custo da mão de obra diretamente envolvida na fabricação dos produtos.
-              </p>
-
-              {isRevenda && produtoSelecionado && (
-                <Alert className={`${badgeSemantico.neutral} border text-xs`}>
-                  <Info className="h-4 w-4" />
-                  <AlertDescription className="text-xs text-muted-foreground">
-                    O produto selecionado é de revenda — mão de obra não entra no custo dele, mas vale para produtos produzidos.
-                  </AlertDescription>
-                </Alert>
-              )}
-
-              <div className={`rounded-lg border p-4 ${badgeSemantico.neutral}`}>
-                <div className="flex items-center gap-1.5">
-                  <p className="text-xs text-muted-foreground">Equipe de produção</p>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        className="text-muted-foreground hover:text-foreground"
-                        aria-label="Orientação sobre equipe de produção"
-                      >
-                        <Info size={12} />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-xs text-xs leading-relaxed">
-                      A mão de obra considera apenas quem participa da fabricação dos produtos.
-                      <br />
-                      <br />
-                      Funcionários de atendimento, entrega e administração fazem parte dos custos fixos e não devem ser incluídos aqui.
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-                <p className="text-2xl font-bold mt-1">{formatarMoeda(totalEquipe)}</p>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {totalParticipantes} {totalParticipantes === 1 ? 'participante' : 'participantes'}
-                </p>
-              </div>
-
-              <div className="space-y-3">
-                {participantes.map((participante, index) => (
-                  <div key={participante.id} className="rounded-lg border p-4 space-y-3 bg-background">
-                    <div className="flex items-start justify-between gap-3">
-                      <p className="text-sm font-medium text-foreground">
-                        {index === 0 ? 'Participante principal' : `Participante ${index + 1}`}
-                      </p>
-                      {index > 0 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 shrink-0 text-muted-foreground hover:text-destructive"
-                          onClick={() => removerParticipante(participante.id)}
-                        >
-                          <Trash2 size={14} className="mr-1.5" />
-                          Remover
-                        </Button>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <Label className="input-label">Nome (opcional)</Label>
-                        <Input
-                          value={participante.nome}
-                          onChange={(e) =>
-                            atualizarParticipante(participante.id, { nome: e.target.value })
-                          }
-                          placeholder="Ex.: João"
-                          className="bg-background"
-                        />
-                      </div>
-                      <div>
-                        <Label className="input-label">Valor mensal</Label>
-                        <InputMoeda
-                          value={participante.valorMensal}
-                          onChange={(valor) =>
-                            atualizarParticipante(participante.id, { valorMensal: valor })
-                          }
-                          className="bg-background"
-                          placeholder="Quanto recebe por mês"
-                        />
-                        <p className="text-xs text-muted-foreground mt-1">Quanto recebe por mês</p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="text-muted-foreground"
-                onClick={adicionarParticipante}
-              >
-                <Plus size={16} className="mr-2" />
-                Adicionar participante da produção
-              </Button>
-
-              <p className="text-xs text-muted-foreground leading-relaxed rounded-lg border border-dashed p-3 bg-muted/30">
-                <span className="font-medium text-foreground/80">E se o proprietário faz várias funções?</span>
-                {' '}
-                Considere apenas a parte do pró-labore correspondente ao tempo dedicado à produção.
-                Caso ele trabalhe exclusivamente produzindo, informe o valor integral.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label className="input-label">Dias de produção por mês</Label>
-                  <Input
-                    type="number"
-                    value={diasInput}
-                    onChange={(e) => {
-                      participantesEmEdicao.current = true;
-                      setDiasInput(Number(e.target.value) || 0);
-                    }}
-                    className="bg-background"
-                    min={1}
-                    max={31}
-                  />
-                </div>
-                <div>
-                  <Label className="input-label">Horas de produção por dia</Label>
-                  <Input
-                    type="number"
-                    value={horasInput}
-                    onChange={(e) => {
-                      participantesEmEdicao.current = true;
-                      setHorasInput(Number(e.target.value) || 0);
-                    }}
-                    className="bg-background"
-                    min={1}
-                    max={24}
-                    step="0.5"
-                  />
-                </div>
-              </div>
-
-              {totalEquipe > 0 && (
-                <div className="grid grid-cols-2 gap-4">
-                  <div className={`p-3 rounded-lg border ${badgeSemantico.neutral}`}>
-                    <p className="text-xs text-muted-foreground">Custo da hora de produção</p>
-                    <p className="text-lg font-bold">{formatarMoeda(custoHoraCalc)}</p>
-                  </div>
-                  <div className={`p-3 rounded-lg border ${badgeSemantico.neutral}`}>
-                    <p className="text-xs text-muted-foreground">Custo do minuto de produção</p>
-                    <p className="text-lg font-bold">{formatarMoeda(custoMinutoCalc)}</p>
-                  </div>
-                </div>
-              )}
-
-              <Alert className={`${badgeSemantico.attention} border`}>
-                <AlertTriangle className="h-4 w-4" />
-                <AlertDescription className="text-xs leading-relaxed">
-                  A mesma pessoa não deve ser considerada simultaneamente como mão de obra da produção e como custo fixo administrativo.
-                </AlertDescription>
-              </Alert>
-            </CardContent>
-          </CollapsibleContent>
-        </Card>
-      </Collapsible>
     </div>
   );
 }
