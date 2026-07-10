@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Plus, Trash2, FileText, Save, Package, Search, Cookie, Sandwich, Info, AlertTriangle } from 'lucide-react';
+import { ExpandableProductSection } from '@/components/ui/ExpandableProductSection';
 import { useFichaTecnicaDetail } from '@/hooks/useFichaTecnicaDetail';
 import { useFichaTecnicaSave } from '@/hooks/useFichaTecnicaSave';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
@@ -91,6 +92,7 @@ export default function FichaTecnica() {
   const [alterado, setAlterado] = useState(false);
   const [dialogAberto, setDialogAberto] = useState(false);
   const [busca, setBusca] = useState('');
+  const buscaAtiva = busca.trim().length > 0;
   const [modoSemProduto, setModoSemProduto] = useState(false);
   const [tituloTemporario, setTituloTemporario] = useState('');
   const [tempoProducaoMin, setTempoProducaoMin] = useState<number>(0);
@@ -627,44 +629,41 @@ export default function FichaTecnica() {
 
           {/* Doces */}
           {fichasDoces.length > 0 && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 text-lg font-semibold">
-                <Cookie size={20} className="text-pink-500" />
-                <span>Doces</span>
-                <Badge variant="outline" className={`ml-2 text-xs ${badgeSemantico.neutral}`}>{fichasDoces.length}</Badge>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {fichasDoces.map(renderFichaCard)}
-              </div>
-            </div>
+            <ExpandableProductSection
+              titulo="Doces"
+              iconeTitulo={<Cookie size={20} className="text-pink-500" />}
+              contador={fichasDoces.length}
+              itens={fichasDoces}
+              buscaAtiva={buscaAtiva}
+              renderItem={renderFichaCard}
+              getItemKey={(produto) => produto.id}
+            />
           )}
 
           {/* Salgados */}
           {fichasSalgadas.length > 0 && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 text-lg font-semibold">
-                <Sandwich size={20} className="text-amber-500" />
-                <span>Salgados</span>
-                <Badge variant="outline" className={`ml-2 text-xs ${badgeSemantico.neutral}`}>{fichasSalgadas.length}</Badge>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {fichasSalgadas.map(renderFichaCard)}
-              </div>
-            </div>
+            <ExpandableProductSection
+              titulo="Salgados"
+              iconeTitulo={<Sandwich size={20} className="text-amber-500" />}
+              contador={fichasSalgadas.length}
+              itens={fichasSalgadas}
+              buscaAtiva={buscaAtiva}
+              renderItem={renderFichaCard}
+              getItemKey={(produto) => produto.id}
+            />
           )}
 
           {/* Sem categoria */}
           {fichasSemCategoria.length > 0 && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 text-lg font-semibold">
-                <FileText size={20} className="text-muted-foreground" />
-                <span>Outros</span>
-                <Badge variant="outline" className={`ml-2 text-xs ${badgeSemantico.neutral}`}>{fichasSemCategoria.length}</Badge>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {fichasSemCategoria.map(renderFichaCard)}
-              </div>
-            </div>
+            <ExpandableProductSection
+              titulo="Outros"
+              iconeTitulo={<FileText size={20} className="text-muted-foreground" />}
+              contador={fichasSemCategoria.length}
+              itens={fichasSemCategoria}
+              buscaAtiva={buscaAtiva}
+              renderItem={renderFichaCard}
+              getItemKey={(produto) => produto.id}
+            />
           )}
         </div>
       )}

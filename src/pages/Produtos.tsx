@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle, Search, ShoppingBag, ChefHat, FileText } from 'lucide-react';
+import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle, Search, ShoppingBag, FileText, Cookie, Sandwich } from 'lucide-react';
+import { ExpandableProductSection } from '@/components/ui/ExpandableProductSection';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
 import { loadProductTaxaIds, syncProductTaxas, useProductTaxasCatalogo } from '@/hooks/useProductTaxas';
 import type { ProdutoListItem } from '@/lib/api/productMappers';
@@ -95,6 +96,14 @@ function statusParaBadge(health: import('@/lib/productHealth').ProductHealth): {
   return { label: health.labelStatus, semantico };
 }
 
+function agruparProduzidosPorCategoria(produtos: ProdutoListItem[]) {
+  return {
+    doce: produtos.filter((p) => p.categoria === 'doce'),
+    salgado: produtos.filter((p) => p.categoria === 'salgado'),
+    outros: produtos.filter((p) => !p.categoria),
+  };
+}
+
 export default function Produtos() {
   const navigate = useNavigate();
   const {
@@ -135,18 +144,25 @@ export default function Produtos() {
     ? fichas.some((f) => f.produto_id === produtoExcluir.id)
     : false;
 
+  const buscaAtiva = busca.trim().length > 0;
+
   const { produtosRevenda, produtosProduzidos, produtosPreparo } = useMemo(() => {
     const termo = busca.toLowerCase().trim();
-    const filtrados = termo 
-      ? produtos.filter(p => p.nome.toLowerCase().includes(termo))
+    const filtrados = termo
+      ? produtos.filter((p) => p.nome.toLowerCase().includes(termo))
       : produtos;
-    
+
     return {
-      produtosRevenda: filtrados.filter(p => p.tipo === 'revenda'),
-      produtosProduzidos: filtrados.filter(p => p.tipo === 'unitario' || p.tipo === 'receita'),
-      produtosPreparo: filtrados.filter(p => p.tipo === 'preparo'),
+      produtosRevenda: filtrados.filter((p) => p.tipo === 'revenda'),
+      produtosProduzidos: filtrados.filter((p) => p.tipo === 'unitario' || p.tipo === 'receita'),
+      produtosPreparo: filtrados.filter((p) => p.tipo === 'preparo'),
     };
   }, [produtos, busca]);
+
+  const produzidosPorCategoria = useMemo(
+    () => agruparProduzidosPorCategoria(produtosProduzidos),
+    [produtosProduzidos],
+  );
 
   const resumoGerencial = useMemo(() => {
     const total = produtos.length;
@@ -491,56 +507,76 @@ export default function Produtos() {
             />
           </div>
 
-          {produtosProduzidos.length === 0 && produtosRevenda.length === 0 && produtosPreparo.length === 0 && busca && (
+          {produzidosPorCategoria.doce.length === 0 &&
+            produzidosPorCategoria.salgado.length === 0 &&
+            produzidosPorCategoria.outros.length === 0 &&
+            produtosRevenda.length === 0 &&
+            produtosPreparo.length === 0 &&
+            buscaAtiva && (
             <div className="text-center py-8 text-muted-foreground">
               <Search size={32} className="mx-auto mb-2 opacity-50" />
               <p>Nenhum produto encontrado para &quot;{busca}&quot;. Tente outro termo.</p>
             </div>
           )}
 
-          {produtosProduzidos.length > 0 && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 text-lg font-semibold">
-                <ChefHat size={20} className="text-neutral-surface-foreground" />
-                <span>Produtos Produzidos</span>
-                <Badge variant="outline" className={`ml-2 text-xs ${badgeSemantico.neutral}`}>
-                  {produtosProduzidos.length}
-                </Badge>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {produtosProduzidos.map(renderProdutoCard)}
-              </div>
-            </div>
+          {produzidosPorCategoria.doce.length > 0 && (
+            <ExpandableProductSection
+              titulo="Doces"
+              iconeTitulo={<Cookie size={20} className="text-pink-500" />}
+              contador={produzidosPorCategoria.doce.length}
+              itens={produzidosPorCategoria.doce}
+              buscaAtiva={buscaAtiva}
+              renderItem={renderProdutoCard}
+              getItemKey={(produto) => produto.id}
+            />
+          )}
+
+          {produzidosPorCategoria.salgado.length > 0 && (
+            <ExpandableProductSection
+              titulo="Salgados"
+              iconeTitulo={<Sandwich size={20} className="text-amber-500" />}
+              contador={produzidosPorCategoria.salgado.length}
+              itens={produzidosPorCategoria.salgado}
+              buscaAtiva={buscaAtiva}
+              renderItem={renderProdutoCard}
+              getItemKey={(produto) => produto.id}
+            />
           )}
 
           {produtosPreparo.length > 0 && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 text-lg font-semibold">
-                <FileText size={20} className="text-neutral-surface-foreground" />
-                <span>Insumos Produzidos</span>
-                <Badge variant="outline" className={`ml-2 text-xs ${badgeSemantico.neutral}`}>
-                  {produtosPreparo.length}
-                </Badge>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {produtosPreparo.map(renderProdutoCard)}
-              </div>
-            </div>
+            <ExpandableProductSection
+              titulo="Insumos Produzidos"
+              iconeTitulo={<FileText size={20} className="text-neutral-surface-foreground" />}
+              contador={produtosPreparo.length}
+              itens={produtosPreparo}
+              buscaAtiva={buscaAtiva}
+              renderItem={renderProdutoCard}
+              getItemKey={(produto) => produto.id}
+            />
           )}
 
           {produtosRevenda.length > 0 && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 text-lg font-semibold">
-                <ShoppingBag size={20} className="text-neutral-surface-foreground" />
-                <span>Comprados para Revenda</span>
-                <Badge variant="outline" className={`ml-2 text-xs ${badgeSemantico.neutral}`}>
-                  {produtosRevenda.length}
-                </Badge>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {produtosRevenda.map(renderProdutoCard)}
-              </div>
-            </div>
+            <ExpandableProductSection
+              titulo="Produtos para Revenda"
+              iconeTitulo={<ShoppingBag size={20} className="text-neutral-surface-foreground" />}
+              contador={produtosRevenda.length}
+              itens={produtosRevenda}
+              buscaAtiva={buscaAtiva}
+              renderItem={renderProdutoCard}
+              getItemKey={(produto) => produto.id}
+            />
+          )}
+
+          {produzidosPorCategoria.outros.length > 0 && (
+            <ExpandableProductSection
+              titulo="Outros"
+              iconeTitulo={<Package size={20} className="text-muted-foreground" />}
+              contador={produzidosPorCategoria.outros.length}
+              itens={produzidosPorCategoria.outros}
+              buscaAtiva={buscaAtiva}
+              renderItem={renderProdutoCard}
+              getItemKey={(produto) => produto.id}
+            />
           )}
         </div>
       )}
