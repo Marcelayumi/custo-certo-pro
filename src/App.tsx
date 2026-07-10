@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { exposeStabilizationOnWindow } from "@/lib/legacy/stabilizationMetrics";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -20,10 +22,30 @@ import ResetarSenha from "@/pages/ResetarSenha";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
 import { AuthProvider } from "@/auth/AuthProvider";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+function StabilizationDevBootstrap() {
+  useEffect(() => {
+    exposeStabilizationOnWindow();
+    if (import.meta.env.DEV) {
+      console.info(
+        '[CustoCerto estabilização] Relatório DEV: window.__custoCertoStabilization.report()'
+      );
+    }
+  }, []);
+  return null;
+}
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
+    <StabilizationDevBootstrap />
     <TooltipProvider>
       <Toaster />
       <Sonner />

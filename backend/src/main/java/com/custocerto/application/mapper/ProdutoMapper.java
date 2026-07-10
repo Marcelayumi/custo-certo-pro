@@ -5,6 +5,7 @@ import com.custocerto.application.dto.ProdutoResponse;
 import com.custocerto.application.dto.ProdutoUpdateRequest;
 import com.custocerto.domain.model.TipoProduto;
 import com.custocerto.domain.model.TipoProdutoBanco;
+import com.custocerto.domain.model.UnidadeMedida;
 import com.custocerto.infrastructure.persistence.entity.NegocioEntity;
 import com.custocerto.infrastructure.persistence.entity.ProdutoEntity;
 import org.springframework.stereotype.Component;
@@ -25,7 +26,8 @@ public class ProdutoMapper {
             TipoProdutoBanco tipoBanco,
             BigDecimal rendimento,
             int tempoProducaoMinutos,
-            BigDecimal custoPersistido
+            BigDecimal custoPersistido,
+            UnidadeMedida unidadeRendimento
     ) {
         ProdutoEntity e = new ProdutoEntity();
         e.setId(id);
@@ -35,6 +37,7 @@ public class ProdutoMapper {
         e.setPrecoVenda(request.precoVenda());
         e.setCustoCompra(custoPersistido);
         e.setRendimento(rendimento);
+        e.setUnidadeRendimento(unidadeRendimento);
         e.setTempoProducaoMinutos(tempoProducaoMinutos);
         e.setCategoria(request.categoria());
         e.setAtivo(true);
@@ -49,13 +52,15 @@ public class ProdutoMapper {
             String nome,
             ProdutoUpdateRequest request,
             TipoProdutoBanco tipoBanco,
-            BigDecimal custoPersistido
+            BigDecimal custoPersistido,
+            UnidadeMedida unidadeRendimento
     ) {
         entity.setNome(nome);
         entity.setTipo(tipoBanco);
         entity.setPrecoVenda(request.precoVenda());
         entity.setCustoCompra(custoPersistido);
         entity.setRendimento(request.rendimento());
+        entity.setUnidadeRendimento(unidadeRendimento);
         entity.setTempoProducaoMinutos(request.tempoProducaoMinutos());
         entity.setCategoria(request.categoria());
         entity.setAtivo(request.ativo());
@@ -70,6 +75,7 @@ public class ProdutoMapper {
                 entity.getCustoCompra(),
                 null,
                 entity.getRendimento(),
+                entity.getUnidadeRendimento(),
                 entity.getTempoProducaoMinutos(),
                 entity.getCategoria(),
                 entity.isAtivo(),
@@ -79,11 +85,24 @@ public class ProdutoMapper {
         );
     }
 
-    public static TipoProdutoBanco toBanco(TipoProduto tipoApi) {
-        return tipoApi == TipoProduto.REVENDA ? TipoProdutoBanco.REVENDA : TipoProdutoBanco.UNITARIO;
+    public static TipoProdutoBanco toBanco(TipoProduto tipoApi, BigDecimal rendimento) {
+        if (tipoApi == TipoProduto.REVENDA) {
+            return TipoProdutoBanco.REVENDA;
+        }
+        if (tipoApi == TipoProduto.PREPARO) {
+            return TipoProdutoBanco.PREPARO;
+        }
+        if (rendimento != null && rendimento.compareTo(BigDecimal.ONE) > 0) {
+            return TipoProdutoBanco.RECEITA;
+        }
+        return TipoProdutoBanco.UNITARIO;
     }
 
     public static TipoProduto fromBanco(TipoProdutoBanco tipoBanco) {
-        return tipoBanco == TipoProdutoBanco.REVENDA ? TipoProduto.REVENDA : TipoProduto.PRODUCAO;
+        return switch (tipoBanco) {
+            case REVENDA -> TipoProduto.REVENDA;
+            case PREPARO -> TipoProduto.PREPARO;
+            case RECEITA, UNITARIO -> TipoProduto.PRODUCAO;
+        };
     }
 }

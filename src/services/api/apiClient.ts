@@ -3,6 +3,7 @@
  */
 import { API_REQUEST_TIMEOUT_MS, getApiBaseUrl, logApi, logApiError } from '@/lib/api/config';
 import { parseApiErrorBody, type ApiErrorBody } from '@/lib/api/apiError';
+import { getAccessToken } from '@/lib/auth/tokenStorage';
 
 export { getApiBaseUrl };
 
@@ -39,6 +40,28 @@ export interface RequestOptions {
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
+let cachedAccessToken: string | null = null;
+
+async function resolveAuthHeaders(): Promise<Record<string, string>> {
+  const token = cachedAccessToken ?? getAccessToken();
+  if (!token) {
+    throw new ApiHttpError('Sessão não encontrada. Faça login para usar a API.', 401);
+  }
+
+  cachedAccessToken = token;
+  return { Authorization: `Bearer ${token}` };
+}
+
+/** Limpa cache em memória (localStorage é limpo no signOut do AuthProvider). */
+export function clearApiAuthCache(): void {
+  cachedAccessToken = null;
+}
+
+/** Sincroniza token JWT Java após login/cadastro. */
+export function syncApiAuthToken(accessToken: string | null | undefined): void {
+  cachedAccessToken = accessToken ?? null;
+}
+
 async function apiRequest<T>(
   method: HttpMethod,
   path: string,
@@ -67,6 +90,7 @@ async function apiRequest<T>(
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
+    ...(await resolveAuthHeaders()),
   };
   let bodyPayload: string | undefined;
   if (options.body !== undefined) {

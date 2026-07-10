@@ -1,90 +1,129 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
-import type { CustoFixo, CustoVariavel, Configuracao, TipoCustoVariavel } from '@/types';
 import { toast } from 'sonner';
+import { apiQueryRetry } from '@/hooks/apiQueryRetry';
+import { getApiErrorMessage } from '@/lib/api/apiError';
+import {
+  buildConfiguracaoNegocioUpdateApi,
+  buildCustoFixoCreateApi,
+  buildCustoFixoUpdateApi,
+  buildDespesaVariavelCreateApi,
+  buildDespesaVariavelUpdateApi,
+  custoFixoApiParaLegado,
+  despesaVariavelApiParaLegado,
+  tipoLocalApiParaLegado,
+  type CustoFixoLegado,
+  type DespesaVariavelLegado,
+} from '@/lib/api/custoMappers';
+import {
+  CONFIGURACAO_NEGOCIO_API_QUERY_KEY,
+  CUSTOS_FIXOS_API_QUERY_KEY,
+  DESPESAS_VARIAVEIS_API_QUERY_KEY,
+} from '@/lib/custos/queryKeys';
+import {
+  createCustoFixo,
+  deleteCustoFixo,
+  fetchCustosFixos,
+  updateCustoFixo,
+} from '@/services/api/custoFixoService';
+import {
+  fetchConfiguracaoNegocio,
+} from '@/services/api/configuracaoNegocioService';
+import {
+  atualizarConfiguracaoNegocioSerializado,
+} from '@/lib/custos/atualizarConfiguracaoNegocio';
+import {
+  createDespesaVariavel,
+  deleteDespesaVariavel,
+  fetchDespesaVariavelById,
+  fetchDespesasVariaveis,
+  updateDespesaVariavel,
+} from '@/services/api/despesaVariavelService';
+import type { CustoFixoApi } from '@/types/custo';
+import type { TipoCustoVariavel } from '@/types';
+import type { Configuracao } from '@/types';
 
 export function useCustosFixos() {
   const queryClient = useQueryClient();
 
   const { data: custosFixos = [], isLoading } = useQuery({
-    queryKey: ['custos-fixos'],
+    queryKey: CUSTOS_FIXOS_API_QUERY_KEY,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('custos_fixos')
-        .select('*')
-        .order('nome');
-      
-      if (error) throw error;
-      return data as CustoFixo[];
+      const list = await fetchCustosFixos();
+      return list.map(custoFixoApiParaLegado);
     },
+    retry: apiQueryRetry,
   });
 
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: CUSTOS_FIXOS_API_QUERY_KEY });
+    queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+  };
+
   const atualizarMutation = useMutation({
-    mutationFn: async ({ id, ...dados }: Partial<CustoFixo> & { id: string }) => {
-      const { data, error } = await supabase
-        .from('custos_fixos')
-        .update(dados)
-        .eq('id', id)
-        .select()
-        .single();
-      
-      if (error) throw error;
-      return data;
+    mutationFn: async (dados: Partial<CustoFixoLegado> & { id: string }) => {
+      const currentList = queryClient.getQueryData<CustoFixoLegado[]>(CUSTOS_FIXOS_API_QUERY_KEY) ?? [];
+      const currentLegado = currentList.find((c) => c.id === dados.id);
+      if (!currentLegado) {
+        const fetched = await fetchCustosFixos();
+        const api = fetched.find((c) => c.id === dados.id);
+        if (!api) throw new Error('Custo fixo não encontrado');
+        return updateCustoFixo(dados.id, buildCustoFixoUpdateApi(api, dados));
+      }
+      const apiCurrent: CustoFixoApi = {
+        id: currentLegado.id,
+        nome: currentLegado.nome,
+        valorMensal: currentLegado.valor,
+        ativo: currentLegado.ativo,
+        compartilhado: currentLegado.compartilhado ?? false,
+        percentualNegocio: currentLegado.percentual_negocio ?? 100,
+        version: currentLegado.version ?? 0,
+        criadoEm: currentLegado.created_at,
+        atualizadoEm: currentLegado.updated_at,
+      };
+      return updateCustoFixo(dados.id, buildCustoFixoUpdateApi(apiCurrent, dados));
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['custos-fixos'] });
-      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
-    },
+    onSuccess: invalidate,
     onError: (error) => {
       console.error('Erro ao atualizar custo fixo:', error);
-      toast.error('Não foi possível salvar. Tente novamente.');
+      toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
     },
   });
 
   const adicionarMutation = useMutation({
-    mutationFn: async (custo: { nome: string; valor: number }) => {
-      const { data, error } = await supabase
-        .from('custos_fixos')
-        .insert(custo)
-        .select()
-        .single();
-      
-      if (error) throw error;
-      return data;
+    mutationFn: async (custo: {
+      nome: string;
+      valor?: number;
+      compartilhado?: boolean;
+      percentual_negocio?: number;
+    }) => {
+      return createCustoFixo(buildCustoFixoCreateApi(custo));
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['custos-fixos'] });
-      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      invalidate();
       toast.success('Salvo com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao adicionar custo fixo:', error);
-      toast.error('Não foi possível salvar. Tente novamente.');
+      toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
     },
   });
 
   const removerMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('custos_fixos')
-        .delete()
-        .eq('id', id);
-      
-      if (error) throw error;
+      await deleteCustoFixo(id);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['custos-fixos'] });
-      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      invalidate();
       toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao remover custo fixo:', error);
-      toast.error('Não foi possível excluir. Tente novamente.');
+      toast.error(getApiErrorMessage(error) || 'Não foi possível excluir. Tente novamente.');
     },
   });
 
   const totalCustosFixos = custosFixos
-    .filter(c => c.ativo)
+    .filter((c) => c.ativo)
     .reduce((acc, c) => acc + Number(c.valor), 0);
 
   return {
@@ -97,86 +136,69 @@ export function useCustosFixos() {
   };
 }
 
-export function useCustosVariaveis() {
+/** Despesas operacionais (compras) — API Java. Usado pela tela Custos. */
+export function useDespesasVariaveis() {
   const queryClient = useQueryClient();
 
   const { data: custosVariaveis = [], isLoading } = useQuery({
-    queryKey: ['custos-variaveis'],
+    queryKey: DESPESAS_VARIAVEIS_API_QUERY_KEY,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('custos_variaveis')
-        .select('*')
-        .order('nome');
-      
-      if (error) throw error;
-      return data as CustoVariavel[];
+      const list = await fetchDespesasVariaveis();
+      return list.map(despesaVariavelApiParaLegado);
     },
+    retry: apiQueryRetry,
   });
 
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: DESPESAS_VARIAVEIS_API_QUERY_KEY });
+    queryClient.invalidateQueries({ queryKey: ['despesas-variaveis'] });
+    queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
+    queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+  };
+
   const atualizarMutation = useMutation({
-    mutationFn: async ({ id, ...dados }: Partial<CustoVariavel> & { id: string }) => {
-      const { data, error } = await supabase
-        .from('custos_variaveis')
-        .update(dados)
-        .eq('id', id)
-        .select()
-        .single();
-      
-      if (error) throw error;
-      return data;
+    mutationFn: async (dados: Partial<DespesaVariavelLegado> & { id: string }) => {
+      const current = await fetchDespesaVariavelById(dados.id);
+      return updateDespesaVariavel(dados.id, buildDespesaVariavelUpdateApi(current, dados));
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['custos-variaveis'] });
-      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
-      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
-    },
+    onSuccess: invalidate,
     onError: (error) => {
-      console.error('Erro ao atualizar custo variável:', error);
-      toast.error('Não foi possível salvar. Tente novamente.');
+      console.error('Erro ao atualizar despesa variável:', error);
+      toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
     },
   });
 
   const adicionarMutation = useMutation({
-    mutationFn: async (custo: { nome: string; tipo: TipoCustoVariavel; valor: number }) => {
-      const { data, error } = await supabase
-        .from('custos_variaveis')
-        .insert(custo)
-        .select()
-        .single();
-      
-      if (error) throw error;
-      return data;
+    mutationFn: async (custo: {
+      nome: string;
+      tipo?: TipoCustoVariavel;
+      valor: number;
+      forma_pagamento?: string;
+      data_lancamento: string;
+    }) => {
+      return createDespesaVariavel(buildDespesaVariavelCreateApi(custo));
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['custos-variaveis'] });
-      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
-      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      invalidate();
       toast.success('Salvo com sucesso');
     },
     onError: (error) => {
-      console.error('Erro ao adicionar custo variável:', error);
-      toast.error('Não foi possível salvar. Tente novamente.');
+      console.error('Erro ao adicionar despesa variável:', error);
+      toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
     },
   });
 
   const removerMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('custos_variaveis')
-        .delete()
-        .eq('id', id);
-      
-      if (error) throw error;
+      await deleteDespesaVariavel(id);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['custos-variaveis'] });
-      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
-      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      invalidate();
       toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
-      console.error('Erro ao remover custo variável:', error);
-      toast.error('Não foi possível excluir. Tente novamente.');
+      console.error('Erro ao remover despesa variável:', error);
+      toast.error(getApiErrorMessage(error) || 'Não foi possível excluir. Tente novamente.');
     },
   });
 
@@ -192,49 +214,68 @@ export function useCustosVariaveis() {
 export function useConfiguracoes() {
   const queryClient = useQueryClient();
 
-  const { data: configuracoes = [], isLoading } = useQuery({
-    queryKey: ['configuracoes'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('configuracoes')
-        .select('*');
-      
-      if (error) throw error;
-      return data as Configuracao[];
-    },
+  const { data: configApi, isLoading } = useQuery({
+    queryKey: CONFIGURACAO_NEGOCIO_API_QUERY_KEY,
+    queryFn: fetchConfiguracaoNegocio,
+    retry: apiQueryRetry,
   });
 
   const atualizarMutation = useMutation({
     mutationFn: async ({ chave, valor }: { chave: string; valor: string }) => {
-      const { data, error } = await supabase
-        .from('configuracoes')
-        .upsert(
-          { chave, valor },
-          { onConflict: 'user_id,chave' }
-        )
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data;
+      const partial: Parameters<typeof buildConfiguracaoNegocioUpdateApi>[1] = {};
+      if (chave === 'vendas_mensais') {
+        partial.vendas_mensais = parseInt(valor, 10) || 0;
+      } else if (chave === 'fator_popular') {
+        partial.fator_popular = parseFloat(valor);
+      } else if (chave === 'fator_medio') {
+        partial.fator_medio = parseFloat(valor);
+      } else if (chave === 'fator_premium') {
+        partial.fator_premium = parseFloat(valor);
+      }
+      return atualizarConfiguracaoNegocioSerializado(queryClient, partial);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['configuracoes'] });
+    onSuccess: (data) => {
+      queryClient.setQueryData(CONFIGURACAO_NEGOCIO_API_QUERY_KEY, data);
     },
     onError: (error) => {
       console.error('Erro ao atualizar configuração:', error);
-      toast.error('Não foi possível salvar. Tente novamente.');
+      queryClient.invalidateQueries({ queryKey: CONFIGURACAO_NEGOCIO_API_QUERY_KEY });
+      toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
     },
   });
 
   const getConfig = (chave: string, padrao: string = '0') => {
-    const config = configuracoes.find(c => c.chave === chave);
-    return config?.valor ?? padrao;
+    if (!configApi) return padrao;
+    switch (chave) {
+      case 'vendas_mensais':
+        return String(configApi.volumeVendasMensalEstimado ?? padrao);
+      case 'fator_popular':
+        return String(configApi.fatorPopular ?? padrao);
+      case 'fator_medio':
+        return String(configApi.fatorMedio ?? padrao);
+      case 'fator_premium':
+        return String(configApi.fatorPremium ?? padrao);
+      default:
+        return padrao;
+    }
   };
 
   const getConfigNumber = (chave: string, padrao: number = 0) => {
+    if (!configApi) return padrao;
+    if (chave === 'vendas_mensais' && configApi.volumeVendasMensalEstimado != null) {
+      return Number(configApi.volumeVendasMensalEstimado);
+    }
     return parseFloat(getConfig(chave, padrao.toString())) || padrao;
   };
+
+  const configuracoes: Configuracao[] = configApi
+    ? [
+        { id: 'vendas_mensais', chave: 'vendas_mensais', valor: getConfig('vendas_mensais'), created_at: '', updated_at: configApi.atualizadoEm },
+        { id: 'fator_popular', chave: 'fator_popular', valor: getConfig('fator_popular'), created_at: '', updated_at: configApi.atualizadoEm },
+        { id: 'fator_medio', chave: 'fator_medio', valor: getConfig('fator_medio'), created_at: '', updated_at: configApi.atualizadoEm },
+        { id: 'fator_premium', chave: 'fator_premium', valor: getConfig('fator_premium'), created_at: '', updated_at: configApi.atualizadoEm },
+      ]
+    : [];
 
   return {
     configuracoes,

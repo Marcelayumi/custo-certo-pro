@@ -1,5 +1,5 @@
 /**
- * Catálogo unificado: produtos (API/Supabase) + fichas (API/Supabase) + logs de consistência.
+ * Catálogo unificado: produtos + fichas técnicas (API Java).
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { enrichProdutosComFichas } from '@/lib/products/enrichProdutos';
@@ -7,13 +7,8 @@ import {
   logProductCatalogConsistency,
   type ProductCatalogScope,
 } from '@/lib/products/productCatalogLog';
-import {
-  useTechnicalSheets,
-  type TechnicalSheetsDataSource,
-} from '@/hooks/useTechnicalSheets';
-import { useProducts, type ProductsDataSource } from '@/hooks/useProducts';
-
-export type { ProductsDataSource, TechnicalSheetsDataSource };
+import { useTechnicalSheets } from '@/hooks/useTechnicalSheets';
+import { useProducts } from '@/hooks/useProducts';
 
 export function useProductCatalog(scope: ProductCatalogScope) {
   const products = useProducts();
@@ -30,25 +25,19 @@ export function useProductCatalog(scope: ProductCatalogScope) {
   const lastLogKey = useRef<string>('');
   useEffect(() => {
     if (products.isLoading || sheets.isLoading) return;
-    const key = `${scope}:${products.dataSource}:${sheets.dataSource}:${sheets.fichasFallbackActive}:${produtos.length}:${fichasResumo.length}`;
+    const key = `${scope}:${produtos.length}:${fichasResumo.length}`;
     if (lastLogKey.current === key) return;
     lastLogKey.current = key;
     logProductCatalogConsistency({
       scope,
-      dataSource: products.dataSource,
-      fichasDataSource: sheets.dataSource,
-      fichasFallbackActive: sheets.fichasFallbackActive,
-      fichasApiOffline: sheets.isOffline,
       produtos,
       fichas: fichasResumo,
+      fichasApiOffline: sheets.isOffline,
     });
   }, [
     scope,
-    products.dataSource,
     products.isLoading,
     sheets.isLoading,
-    sheets.dataSource,
-    sheets.fichasFallbackActive,
     sheets.isOffline,
     produtos,
     fichasResumo,
@@ -60,13 +49,9 @@ export function useProductCatalog(scope: ProductCatalogScope) {
     produtos,
     fichas,
     fichasResumo,
-    fichasDataSource: sheets.dataSource,
-    fichasFallbackActive: sheets.fichasFallbackActive,
-    fichasApiOffline: sheets.isOffline,
     isLoading,
     loadingProdutos: products.isLoading,
     loadingFichas: sheets.isLoading,
-    dataSource: products.dataSource,
     errorMessage: products.errorMessage,
     isOffline: products.isOffline,
     refetch: products.refetch,
@@ -74,7 +59,6 @@ export function useProductCatalog(scope: ProductCatalogScope) {
     fichasError: sheets.error,
     fichasErrorMessage: sheets.errorMessage,
     refetchFichas: sheets.refetch,
-    /** Mutations do catálogo de produtos (quando necessário). */
     adicionar: products.adicionar,
     atualizar: products.atualizar,
     remover: products.remover,

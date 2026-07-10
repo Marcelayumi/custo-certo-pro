@@ -3,9 +3,10 @@ import type {
   ProductCategoriaApi,
   ProductCreateApi,
   ProductTipoApi,
+  ProductUnidadeRendimentoApi,
   ProductUpdateApi,
 } from '@/types/product';
-import type { CategoriaProduto, Produto, TipoProduto } from '@/types';
+import type { CategoriaProduto, Produto, TipoProduto, UnidadeRendimento } from '@/types';
 
 function n(v: string | number | null | undefined): number {
   if (v === null || v === undefined) return 0;
@@ -25,16 +26,43 @@ export type ProdutoListItem = Produto & {
   fichas_tecnicas?: Array<{ id: string; custo_total: number; custo_embalagem: number }>;
 };
 
+export function unidadeRendimentoLegadoParaApi(
+  unidade: UnidadeRendimento | null | undefined,
+): ProductUnidadeRendimentoApi | null {
+  if (!unidade) return null;
+  const map: Record<UnidadeRendimento, ProductUnidadeRendimentoApi> = {
+    g: 'G',
+    ml: 'ML',
+    unidade: 'UNIDADE',
+  };
+  return map[unidade] ?? null;
+}
+
+export function unidadeRendimentoApiParaLegado(
+  unidade: ProductUnidadeRendimentoApi | null | undefined,
+): UnidadeRendimento | null {
+  if (!unidade) return null;
+  const map: Record<ProductUnidadeRendimentoApi, UnidadeRendimento> = {
+    G: 'g',
+    ML: 'ml',
+    UNIDADE: 'unidade',
+  };
+  return map[unidade] ?? null;
+}
+
 /** Supabase legado → API Java */
 export function tipoLegadoParaApi(tipo: TipoProduto): ProductTipoApi {
-  return tipo === 'revenda' ? 'REVENDA' : 'PRODUCAO';
+  if (tipo === 'revenda') return 'REVENDA';
+  if (tipo === 'preparo') return 'PREPARO';
+  return 'PRODUCAO';
 }
 
 /**
- * API Java → legado: PRODUCAO + rendimento &gt; 1 → receita; senão unitario.
+ * API Java → legado: PRODUCAO + rendimento &gt; 1 → receita; PREPARO → preparo.
  */
 export function tipoApiParaLegado(tipo: ProductTipoApi, rendimento: number): TipoProduto {
   if (tipo === 'REVENDA') return 'revenda';
+  if (tipo === 'PREPARO') return 'preparo';
   return rendimento > 1 ? 'receita' : 'unitario';
 }
 
@@ -57,6 +85,7 @@ export function productApiParaLegado(p: ProductApi): ProdutoListItem {
     preco_venda: n(p.precoVenda),
     custo_compra: p.custoCompra != null ? n(p.custoCompra) : null,
     rendimento,
+    unidade_rendimento: unidadeRendimentoApiParaLegado(p.unidadeRendimento),
     tempo_producao: p.tempoProducaoMinutos,
     categoria: categoriaApiParaLegado(p.categoria),
     created_at: p.criadoEm,
@@ -68,24 +97,37 @@ export function productApiParaLegado(p: ProductApi): ProdutoListItem {
   };
 }
 
+function resolverRendimentoPayload(tipo: TipoProduto, rendimento?: number): number {
+  if (tipo === 'preparo') return rendimento ?? 1;
+  if (tipo === 'receita') return rendimento ?? 1;
+  return 1;
+}
+
 export function criarPayloadApi(input: {
   nome: string;
   tipo: TipoProduto;
   preco_venda: number;
   custo_compra?: number | null;
   rendimento?: number;
+  unidade_rendimento?: UnidadeRendimento | null;
   tempo_producao?: number;
   categoria?: CategoriaProduto;
 }): ProductCreateApi {
-  const rendimento = input.tipo === 'receita' ? (input.rendimento ?? 1) : 1;
+  const rendimento = resolverRendimentoPayload(input.tipo, input.rendimento);
   return {
     nome: input.nome.trim(),
     tipo: tipoLegadoParaApi(input.tipo),
-    precoVenda: input.preco_venda,
+    precoVenda: input.tipo === 'preparo' ? 0 : input.preco_venda,
     custoCompra: input.tipo === 'revenda' ? input.custo_compra ?? null : null,
     rendimento,
+    unidadeRendimento:
+      input.tipo === 'preparo'
+        ? unidadeRendimentoLegadoParaApi(input.unidade_rendimento ?? 'g')
+        : null,
     tempoProducaoMinutos: input.tempo_producao ?? 0,
-    categoria: input.tipo !== 'revenda' ? categoriaLegadoParaApi(input.categoria ?? null) : null,
+    categoria: input.tipo !== 'revenda' && input.tipo !== 'preparo'
+      ? categoriaLegadoParaApi(input.categoria ?? null)
+      : null,
   };
 }
 
@@ -96,20 +138,27 @@ export function atualizarPayloadApiFromForm(
     preco_venda: number;
     custo_compra?: number | null;
     rendimento?: number;
+    unidade_rendimento?: UnidadeRendimento | null;
     tempo_producao?: number;
     categoria?: CategoriaProduto;
   },
   existente: { version?: number | null; ativo?: boolean }
 ): ProductUpdateApi {
-  const rendimento = input.tipo === 'receita' ? (input.rendimento ?? 1) : 1;
+  const rendimento = resolverRendimentoPayload(input.tipo, input.rendimento);
   return {
     nome: input.nome.trim(),
     tipo: tipoLegadoParaApi(input.tipo),
-    precoVenda: input.preco_venda,
+    precoVenda: input.tipo === 'preparo' ? 0 : input.preco_venda,
     custoCompra: input.tipo === 'revenda' ? input.custo_compra ?? null : null,
     rendimento,
+    unidadeRendimento:
+      input.tipo === 'preparo'
+        ? unidadeRendimentoLegadoParaApi(input.unidade_rendimento ?? 'g')
+        : null,
     tempoProducaoMinutos: input.tempo_producao ?? 0,
-    categoria: input.tipo !== 'revenda' ? categoriaLegadoParaApi(input.categoria ?? null) : null,
+    categoria: input.tipo !== 'revenda' && input.tipo !== 'preparo'
+      ? categoriaLegadoParaApi(input.categoria ?? null)
+      : null,
     ativo: existente.ativo ?? true,
     version: existente.version ?? undefined,
   };
@@ -127,6 +176,7 @@ export function atualizarTempoProducaoPayload(
       preco_venda: Number(produto.preco_venda),
       custo_compra: produto.custo_compra != null ? Number(produto.custo_compra) : null,
       rendimento: produto.rendimento ?? 1,
+      unidade_rendimento: produto.unidade_rendimento ?? null,
       tempo_producao: Math.max(0, Math.floor(tempoMinutos)),
       categoria: produto.categoria ?? null,
     },

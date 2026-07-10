@@ -1,9 +1,11 @@
 import { useState, useMemo, useEffect } from 'react';
+import { toast } from 'sonner';
 import { Target, TrendingUp, Calendar, DollarSign, CreditCard, Banknote, ChevronDown, ChevronUp, Save, Plus, Trash2, Zap, Clock, Pencil, Smartphone, FileText, BarChart3 } from 'lucide-react';
 import { MonthSelector } from '@/components/ui/MonthSelector';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { useFaturamento } from '@/hooks/useFaturamento';
-import { useConfiguracoes, useCustosFixos, useCustosVariaveis } from '@/hooks/useCustos';
+import { useCustosFixos } from '@/hooks/useCustos';
+import { useCustosVariaveisMes } from '@/hooks/useCustosVariaveisMes';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,8 +17,16 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Legend } from 'recharts';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { GraficoEvolucaoFaturamento } from '@/components/faturamento/GraficoEvolucaoFaturamento';
+import {
+  AVISO_PROJECAO_PRELIMINAR,
+  ROTULO_MEDIA_DIA_UTIL,
+  SUBTITULO_MEDIA_DIA_UTIL,
+  SUBTITULO_PROJECAO_MENSAL,
+  exibirAvisoProjecaoPreliminar,
+  textoDiasFuncionamentoDecorridos,
+} from '@/lib/faturamento/projecaoFaturamentoUi';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,42 +38,59 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
+const badgeSemantico = {
+  positive: 'bg-positive-surface text-positive-surface-foreground border-positive-surface-foreground/30',
+  attention: 'bg-attention-surface text-attention-surface-foreground border-attention-surface-foreground/30',
+  neutral: 'bg-neutral-surface text-neutral-surface-foreground border-neutral-surface-foreground/30',
+  critical: 'bg-critical-surface text-critical-surface-foreground border-critical-surface-foreground/30',
+} as const;
+
+function corBarraProgresso(percentual: number): string {
+  if (percentual >= 100) return 'bg-positive-surface-foreground';
+  if (percentual < 40) return 'bg-attention-surface-foreground';
+  return 'bg-neutral-surface-foreground';
+}
+
+function rotuloDiasRegistrados(dias: number): string {
+  if (dias === 0) return '0 dias registrados';
+  if (dias === 1) return '1 dia registrado';
+  return `${dias} dias registrados`;
+}
+
 export default function MetasCrescimento() {
   const [mesReferencia, setMesReferencia] = useState(new Date());
   const { 
-    config, 
     isLoading: loadingConfig, 
     atualizar: atualizarConfig, 
     metaFaturamentoMensal, 
-    volumeMensalEstimado,
     diasFuncionamentoMes,
   } = useConfiguracoesNegocio();
-  const { vendasMensais } = useConfiguracoes();
   const { totalCustosFixos } = useCustosFixos();
-  const { custosVariaveis } = useCustosVariaveis();
-  
-  const totalCustosVariaveisMensal = useMemo(() => {
-    return custosVariaveis
-      .filter(c => c.ativo)
-      .reduce((acc, c) => acc + Number(c.valor), 0);
-  }, [custosVariaveis]);
+  const { totalCustosVariaveisMes } = useCustosVariaveisMes(mesReferencia);
+
+  const [metaInput, setMetaInput] = useState<number>(0);
+  const [diasFuncInput, setDiasFuncInput] = useState<string>('');
+  const diasFuncNum = diasFuncInput.trim() === '' ? 0 : Number(diasFuncInput);
+  const diasFuncEfetivo = diasFuncNum > 0 ? diasFuncNum : diasFuncionamentoMes;
   
   const { 
     faturamentos, 
-    isLoading: loadingFaturamento, 
+    isLoading: _loadingFaturamento, 
+    carregandoMes,
+    mesSincronizado,
     salvar, 
     remover,
     atualizar: atualizarFaturamento,
     totalMes, 
     diasLancados, 
-    mediaDiaria, 
+    mediaDiaria,
     projecaoMensal,
+    diasUteisDecorridos,
+    diasUteisRestantes,
     diasRestantes,
-  } = useFaturamento(mesReferencia);
+  } = useFaturamento(mesReferencia, diasFuncEfetivo);
 
-  const [metaInput, setMetaInput] = useState<number>(0);
-  const [diasFuncInput, setDiasFuncInput] = useState<number>(26);
-  const [detalharPagamento, setDetalharPagamento] = useState(true);
+  const [detalharPagamento, setDetalharPagamento] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [lancamentosAbertos, setLancamentosAbertos] = useState(false);
   const [filtroDataInicio, setFiltroDataInicio] = useState('');
@@ -80,20 +107,32 @@ export default function MetasCrescimento() {
   });
 
   useEffect(() => {
-    if (config) {
-      setMetaInput(Number(config.meta_faturamento_mensal));
-      setDiasFuncInput(Number((config as any).dias_funcionamento_mes || 26));
+    setMetaInput(metaFaturamentoMensal);
+    if (metaFaturamentoMensal > 0 && diasFuncionamentoMes > 0) {
+      setDiasFuncInput(String(diasFuncionamentoMes));
+    } else if (metaFaturamentoMensal === 0) {
+      setDiasFuncInput('');
     }
-  }, [config]);
+  }, [metaFaturamentoMensal, diasFuncionamentoMes]);
+
+  useEffect(() => {
+    setFiltroDataInicio('');
+    setFiltroDataFim('');
+    setLancamentosAbertos(false);
+  }, [mesReferencia]);
 
   const handleSalvarMeta = () => {
+    if (diasFuncNum < 1 || diasFuncNum > 31) {
+      toast.error('Informe quantos dias seu negócio funciona no mês (entre 1 e 31).');
+      return;
+    }
     atualizarConfig({ 
       meta_faturamento_mensal: metaInput,
-      dias_funcionamento_mes: diasFuncInput,
+      dias_funcionamento_mes: diasFuncNum,
     });
   };
 
-  const metaAlterada = metaInput !== metaFaturamentoMensal || diasFuncInput !== diasFuncionamentoMes;
+  const metaAlterada = metaInput !== metaFaturamentoMensal || diasFuncNum !== diasFuncionamentoMes;
 
   const handleSalvarFaturamento = () => {
     let totalFinal = novoFaturamento.total;
@@ -149,34 +188,17 @@ export default function MetasCrescimento() {
       data: format(new Date(), 'yyyy-MM-dd'),
       total: 0, credito: 0, debito: 0, dinheiro: 0, pix: 0,
     });
-    setDetalharPagamento(true);
+    setDetalharPagamento(false);
   };
 
   const percentualMeta = metaFaturamentoMensal > 0 
     ? (totalMes / metaFaturamentoMensal) * 100 : 0;
+  const mesSemLancamentos = mesSincronizado && diasLancados === 0;
+  const projecaoPreliminar = exibirAvisoProjecaoPreliminar(mesReferencia, diasUteisDecorridos);
   
   const faltaParaMeta = Math.max(0, metaFaturamentoMensal - totalMes);
-  const diasFuncRestantes = Math.max(1, diasFuncInput - diasLancados);
+  const diasFuncRestantes = Math.max(1, diasUteisRestantes);
   const faturamentoDiarioNecessario = faltaParaMeta > 0 ? faltaParaMeta / diasFuncRestantes : 0;
-
-  const metaDiariaIdeal = diasFuncInput > 0 ? metaFaturamentoMensal / diasFuncInput : 0;
-  const pontoEquilibrioDiario = diasFuncInput > 0 ? totalCustosFixos / diasFuncInput : 0;
-
-  // Custos reais por dia: fixos no dia 1, variáveis no dia 1 (sem data de lançamento disponível)
-  const custoFixoConcentrado = totalCustosFixos;
-  const custoVariavelConcentrado = totalCustosVariaveisMensal;
-
-  const dadosGrafico = useMemo(() => {
-    return faturamentos.map(f => {
-      const dia = format(new Date(f.data + 'T12:00:00'), 'dd');
-      const isDiaPrimeiro = dia === '01';
-      return {
-        dia,
-        valor: Number(f.total),
-        custoReal: isDiaPrimeiro ? custoFixoConcentrado + custoVariavelConcentrado : 0,
-      };
-    });
-  }, [faturamentos, custoFixoConcentrado, custoVariavelConcentrado]);
 
   // Relatório automático
   const relatorio = useMemo(() => {
@@ -208,9 +230,9 @@ export default function MetasCrescimento() {
     };
   }, [faturamentos, totalMes, totalCustosFixos, diasLancados]);
 
-  const isLoading = loadingConfig || loadingFaturamento;
+  const isLoadingInicial = loadingConfig;
 
-  if (isLoading) {
+  if (isLoadingInicial) {
     return (
       <div className="space-y-6 animate-fade-in">
         <Skeleton className="h-8 w-64" />
@@ -226,16 +248,23 @@ export default function MetasCrescimento() {
     <div className="space-y-6 animate-fade-in">
       <div className="flex items-center justify-between flex-wrap gap-4">
         <h1 className="page-header">Metas & Crescimento</h1>
-        <MonthSelector mesReferencia={mesReferencia} onChange={setMesReferencia} />
+        <MonthSelector
+          mesReferencia={mesReferencia}
+          onChange={setMesReferencia}
+          detalhe={carregandoMes ? 'Carregando...' : rotuloDiasRegistrados(diasLancados)}
+        />
       </div>
 
       {/* Meta de Faturamento */}
-      <Card className="bg-gradient-to-br from-primary/20 to-primary/5 border-primary/30">
+      <Card className={`border ${badgeSemantico.neutral}`}>
         <CardHeader className="pb-2">
           <CardTitle className="text-lg flex items-center gap-2">
-            <Target size={24} className="text-primary" />
+            <Target size={24} className="text-muted-foreground" />
             Meta de Faturamento Mensal
           </CardTitle>
+          <CardDescription className="text-sm text-muted-foreground">
+            Defina sua meta de faturamento para que o CustoCerto acompanhe sua evolução e mostre quanto falta para atingir seu objetivo.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -245,11 +274,25 @@ export default function MetasCrescimento() {
             </div>
             <div>
               <Label className="input-label">Quantos dias seu negócio funciona no mês</Label>
-              <Input type="number" value={diasFuncInput} onChange={(e) => setDiasFuncInput(Number(e.target.value) || 1)} className="bg-background h-12" min={1} max={31} />
+              <Input
+                type="number"
+                value={diasFuncInput}
+                onChange={(e) => setDiasFuncInput(e.target.value)}
+                placeholder="Ex.: 26"
+                className="bg-background h-12"
+                min={1}
+                max={31}
+              />
+              <p className="text-xs text-muted-foreground mt-1.5">
+                Utilizamos essa informação para calcular quanto seu negócio precisa faturar por dia para atingir sua meta mensal.
+              </p>
             </div>
-            <div className="flex items-end">
+            <div className="flex flex-col">
+              <Label className="input-label opacity-0 select-none hidden md:block" aria-hidden="true">
+                &nbsp;
+              </Label>
               {metaAlterada && (
-                <Button onClick={handleSalvarMeta} size="lg" className="w-full">
+                <Button onClick={handleSalvarMeta} size="lg" className="w-full h-12">
                   <Save size={18} className="mr-2" />
                   Salvar
                 </Button>
@@ -259,28 +302,37 @@ export default function MetasCrescimento() {
           {metaFaturamentoMensal > 0 && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm text-muted-foreground">Você já alcançou <span className={`font-semibold ${percentualMeta >= 100 ? 'text-success' : 'text-primary'}`}>{formatarPorcentagem(percentualMeta)}</span> da meta</p>
+                <p className="text-sm text-muted-foreground">
+                  Você já alcançou{' '}
+                  <span className="font-semibold text-foreground">{formatarPorcentagem(percentualMeta)}</span> da meta
+                </p>
                 {faltaParaMeta > 0 && (
                   <span className="text-xs text-muted-foreground">· Faltam {formatarMoeda(faltaParaMeta)}</span>
                 )}
                 {percentualMeta >= 100 && (
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-success/20 text-success font-medium">Meta atingida!</span>
+                  <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${badgeSemantico.positive}`}>
+                    Meta atingida!
+                  </span>
                 )}
-                {percentualMeta > 0 && percentualMeta < 100 && projecaoMensal >= metaFaturamentoMensal && (
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-primary/20 text-primary font-medium">No ritmo certo</span>
+                {!mesSemLancamentos && percentualMeta > 0 && percentualMeta < 100 && projecaoMensal >= metaFaturamentoMensal && (
+                  <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${badgeSemantico.positive}`}>
+                    No ritmo certo
+                  </span>
                 )}
-                {percentualMeta > 0 && percentualMeta < 100 && projecaoMensal < metaFaturamentoMensal && (
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-warning/20 text-warning font-medium">Abaixo do ritmo</span>
+                {!mesSemLancamentos && percentualMeta > 0 && percentualMeta < 100 && projecaoMensal < metaFaturamentoMensal && (
+                  <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${badgeSemantico.attention}`}>
+                    Abaixo do ritmo
+                  </span>
                 )}
               </div>
               <div className="flex items-center gap-4">
                 <div className="h-3 flex-1 bg-muted rounded-full overflow-hidden">
-                  <div 
-                    className={`h-full transition-all ${percentualMeta >= 100 ? 'bg-success' : 'bg-primary'}`}
+                  <div
+                    className={`h-full transition-all ${corBarraProgresso(percentualMeta)}`}
                     style={{ width: `${Math.min(100, percentualMeta)}%` }}
                   />
                 </div>
-                <span className={`font-bold text-lg shrink-0 ${percentualMeta >= 100 ? 'text-success' : 'text-primary'}`}>
+                <span className="font-bold text-lg shrink-0 text-foreground">
                   {formatarPorcentagem(percentualMeta)}
                 </span>
               </div>
@@ -291,78 +343,99 @@ export default function MetasCrescimento() {
 
       {/* Cards de Destaque */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="bg-gradient-to-br from-success/20 to-success/5 border-success/30">
+        {carregandoMes ? (
+          [1, 2, 3].map((item) => <Skeleton key={item} className="h-28" />)
+        ) : (
+          <>
+        <Card className={`border ${badgeSemantico.neutral}`}>
           <CardContent className="pt-6">
             <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-success/20">
-                <DollarSign className="text-success" size={24} />
+              <div className={`p-3 rounded-xl border ${badgeSemantico.neutral}`}>
+                <DollarSign className="text-muted-foreground" size={24} />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Faturamento Atual</p>
-                <p className="text-3xl font-bold text-success">{formatarMoeda(totalMes)}</p>
-                <p className="text-xs text-muted-foreground">{diasLancados} dias lançados</p>
+                <p className="text-3xl font-bold text-foreground">{formatarMoeda(totalMes)}</p>
+                <p className="text-xs text-muted-foreground">Acumulado neste mês</p>
               </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="bg-gradient-to-br from-primary/20 to-primary/5 border-primary/30">
+        <Card className={`border ${badgeSemantico.neutral}`}>
           <CardContent className="pt-6">
             <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-primary/20">
-                <TrendingUp className="text-primary" size={24} />
+              <div className={`p-3 rounded-xl border ${badgeSemantico.neutral}`}>
+                <TrendingUp className="text-muted-foreground" size={24} />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Projeção Mensal</p>
-                <p className="text-3xl font-bold text-primary">{formatarMoeda(projecaoMensal)}</p>
-                <p className="text-xs text-muted-foreground">Com base na média diária</p>
+                <p className="text-3xl font-bold text-foreground">{formatarMoeda(projecaoMensal)}</p>
+                <p className="text-xs text-muted-foreground">{SUBTITULO_PROJECAO_MENSAL}</p>
+                {projecaoPreliminar && (
+                  <p className="text-xs text-attention-surface-foreground mt-1">{AVISO_PROJECAO_PRELIMINAR}</p>
+                )}
               </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="bg-gradient-to-br from-warning/20 to-warning/5 border-warning/30">
+        <Card className={`border ${badgeSemantico.neutral}`}>
           <CardContent className="pt-6">
             <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-warning/20">
-                <Zap className="text-warning" size={24} />
+              <div className={`p-3 rounded-xl border ${badgeSemantico.neutral}`}>
+                <Zap className="text-muted-foreground" size={24} />
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">Média Diária</p>
-                <p className="text-3xl font-bold">{formatarMoeda(mediaDiaria)}</p>
-                <p className="text-xs text-muted-foreground">Baseado nos dias lançados</p>
+                <p className="text-sm text-muted-foreground">{ROTULO_MEDIA_DIA_UTIL}</p>
+                <p className="text-3xl font-bold text-foreground">{formatarMoeda(mediaDiaria)}</p>
+                <p className="text-xs text-muted-foreground">{SUBTITULO_MEDIA_DIA_UTIL}</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {textoDiasFuncionamentoDecorridos(diasUteisDecorridos, diasFuncEfetivo)}
+                </p>
               </div>
             </div>
           </CardContent>
         </Card>
+          </>
+        )}
       </div>
 
-      {/* Mensagens de Projeção */}
-      {metaFaturamentoMensal > 0 && (
-        <Alert className={projecaoMensal >= metaFaturamentoMensal ? 'bg-success/10 border-success/30' : 'bg-warning/10 border-warning/30'}>
+      {/* Insights */}
+      {mesSemLancamentos && !carregandoMes && (
+        <Alert className={`${badgeSemantico.attention} border`}>
+          <AlertDescription className="text-sm leading-relaxed">
+            Nenhum faturamento foi registrado neste mês.
+            {' '}Comece registrando o faturamento do primeiro dia para acompanhar sua evolução.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {metaFaturamentoMensal > 0 && !mesSemLancamentos && !carregandoMes && (
+        <Alert className={projecaoMensal >= metaFaturamentoMensal ? badgeSemantico.positive : badgeSemantico.attention}>
           <AlertDescription className="space-y-3">
             <div className="flex items-center gap-2">
-              <TrendingUp size={20} className={projecaoMensal >= metaFaturamentoMensal ? 'text-success' : 'text-warning'} />
+              <TrendingUp size={20} />
               <span className="font-semibold text-lg">
                 {projecaoMensal >= metaFaturamentoMensal 
-                  ? '🎉 Parabéns! Você está no caminho para bater a meta!' 
-                  : '📊 Vamos acelerar para bater a meta!'}
+                  ? 'Parabéns! Você está no caminho para bater a meta!' 
+                  : 'Vamos acelerar para bater a meta!'}
               </span>
             </div>
             {projecaoMensal >= metaFaturamentoMensal ? (
               <p className="text-sm text-muted-foreground">
-                No ritmo atual você deve fechar o mês com <strong className="text-success">{formatarMoeda(projecaoMensal)}</strong>. Siga assim!
+                No ritmo atual você deve fechar o mês com <strong>{formatarMoeda(projecaoMensal)}</strong>. Siga assim!
               </p>
             ) : (
               <>
                 <p className="text-sm text-muted-foreground">
-                  No ritmo de hoje, o mês fecharia com <strong className="text-warning">{formatarMoeda(projecaoMensal)}</strong>, abaixo da sua meta. Para alcançá-la, veja o que fazer:
+                  No ritmo de hoje, o mês fecharia com <strong>{formatarMoeda(projecaoMensal)}</strong>, abaixo da sua meta. Para alcançá-la, veja o que fazer:
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
                   {faltaParaMeta > 0 && (
-                    <div className="p-3 bg-background/50 rounded-lg">
+                    <div className={`p-3 rounded-lg border ${badgeSemantico.neutral}`}>
                       <p className="text-sm text-muted-foreground">Fature em média</p>
-                      <p className="text-xl font-bold text-primary">
+                      <p className="text-xl font-bold text-foreground">
                         {formatarMoeda(faturamentoDiarioNecessario)}/dia
                       </p>
                       <p className="text-xs text-muted-foreground">nos próximos {diasFuncRestantes} dias ({formatarMoeda(faltaParaMeta)} faltam para a meta)</p>
@@ -399,7 +472,7 @@ export default function MetasCrescimento() {
             </div>
             {!detalharPagamento && (
               <div>
-                <Label className="input-label">Faturamento Total (R$)</Label>
+                <Label className="input-label">Valor total do dia</Label>
                 <InputMoeda
                   value={novoFaturamento.total}
                   onChange={(v) => setNovoFaturamento(prev => ({ ...prev, total: v }))}
@@ -409,72 +482,79 @@ export default function MetasCrescimento() {
             )}
           </div>
 
-          {/* Detalhar por forma de pagamento - visível por padrão */}
-          <div className="border rounded-lg p-4 bg-muted/20 space-y-4">
-            <div className="flex items-center justify-between">
+          {!detalharPagamento ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => setDetalharPagamento(true)}
+            >
+              <CreditCard size={16} className="mr-2" />
+              Detalhar por forma de pagamento
+            </Button>
+          ) : (
+            <div className="border rounded-lg p-4 bg-muted/20 space-y-4">
               <Label className="font-medium text-sm flex items-center gap-2">
                 <CreditCard size={16} />
                 Detalhar por forma de pagamento
               </Label>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div>
+                  <Label className="input-label flex items-center gap-2">
+                    <CreditCard size={14} /> Crédito
+                  </Label>
+                  <InputMoeda
+                    value={novoFaturamento.credito}
+                    onChange={(v) => setNovoFaturamento(prev => ({ ...prev, credito: v }))}
+                    className="bg-background"
+                  />
+                </div>
+                <div>
+                  <Label className="input-label flex items-center gap-2">
+                    <CreditCard size={14} /> Débito
+                  </Label>
+                  <InputMoeda
+                    value={novoFaturamento.debito}
+                    onChange={(v) => setNovoFaturamento(prev => ({ ...prev, debito: v }))}
+                    className="bg-background"
+                  />
+                </div>
+                <div>
+                  <Label className="input-label flex items-center gap-2">
+                    <Smartphone size={14} /> PIX
+                  </Label>
+                  <InputMoeda
+                    value={novoFaturamento.pix}
+                    onChange={(v) => setNovoFaturamento(prev => ({ ...prev, pix: v }))}
+                    className="bg-background"
+                  />
+                </div>
+                <div>
+                  <Label className="input-label flex items-center gap-2">
+                    <Banknote size={14} /> Dinheiro
+                  </Label>
+                  <InputMoeda
+                    value={novoFaturamento.dinheiro}
+                    onChange={(v) => setNovoFaturamento(prev => ({ ...prev, dinheiro: v }))}
+                    className="bg-background"
+                  />
+                </div>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Total: {formatarMoeda(novoFaturamento.credito + novoFaturamento.debito + novoFaturamento.dinheiro + novoFaturamento.pix)}
+              </p>
               <Button
-                variant="ghost"
+                type="button"
+                variant="outline"
                 size="sm"
-                onClick={() => setDetalharPagamento(!detalharPagamento)}
+                onClick={() => setDetalharPagamento(false)}
               >
-                {detalharPagamento ? 'Usar valor total do dia' : 'Detalhar'}
+                <Banknote size={16} className="mr-2" />
+                Usar valor total do dia
               </Button>
             </div>
-            
-            {detalharPagamento && (
-              <>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div>
-                    <Label className="input-label flex items-center gap-2">
-                      <CreditCard size={14} /> Crédito
-                    </Label>
-                    <InputMoeda
-                      value={novoFaturamento.credito}
-                      onChange={(v) => setNovoFaturamento(prev => ({ ...prev, credito: v }))}
-                      className="bg-background"
-                    />
-                  </div>
-                  <div>
-                    <Label className="input-label flex items-center gap-2">
-                      <CreditCard size={14} /> Débito
-                    </Label>
-                    <InputMoeda
-                      value={novoFaturamento.debito}
-                      onChange={(v) => setNovoFaturamento(prev => ({ ...prev, debito: v }))}
-                      className="bg-background"
-                    />
-                  </div>
-                  <div>
-                    <Label className="input-label flex items-center gap-2">
-                      <Smartphone size={14} /> PIX
-                    </Label>
-                    <InputMoeda
-                      value={novoFaturamento.pix}
-                      onChange={(v) => setNovoFaturamento(prev => ({ ...prev, pix: v }))}
-                      className="bg-background"
-                    />
-                  </div>
-                  <div>
-                    <Label className="input-label flex items-center gap-2">
-                      <Banknote size={14} /> Dinheiro
-                    </Label>
-                    <InputMoeda
-                      value={novoFaturamento.dinheiro}
-                      onChange={(v) => setNovoFaturamento(prev => ({ ...prev, dinheiro: v }))}
-                      className="bg-background"
-                    />
-                  </div>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  Total: {formatarMoeda(novoFaturamento.credito + novoFaturamento.debito + novoFaturamento.dinheiro + novoFaturamento.pix)}
-                </p>
-              </>
-            )}
-          </div>
+          )}
 
           <div className="flex gap-2">
             <Button onClick={handleSalvarFaturamento}>
@@ -488,103 +568,7 @@ export default function MetasCrescimento() {
         </CardContent>
       </Card>
 
-      {dadosGrafico.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Faturamento Diário x Custos (Ponto de Equilíbrio)</CardTitle>
-            <CardDescription>
-              {format(mesReferencia, 'MMMM yyyy', { locale: ptBR })} — Comparação entre receita e custos diários
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={dadosGrafico}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="dia" stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                  <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickFormatter={(value) => `R$${value}`} width={70} />
-                  <Tooltip 
-                    formatter={(value: number, name: string) => {
-                      const labels: Record<string, string> = {
-                        valor: 'Faturamento do dia',
-                        custoReal: 'Custos (fixos + variáveis)',
-                      };
-                      return [formatarMoeda(value), labels[name] || name];
-                    }}
-                    labelFormatter={(label) => `Dia ${label}`}
-                    contentStyle={{
-                      backgroundColor: 'hsl(var(--card))',
-                      border: '1px solid hsl(var(--border))',
-                      borderRadius: '8px',
-                    }}
-                  />
-                  {metaDiariaIdeal > 0 && (
-                    <ReferenceLine 
-                      y={metaDiariaIdeal} 
-                      stroke="hsl(var(--primary))" 
-                      strokeDasharray="5 5" 
-                      label={{ value: `Meta ${formatarMoeda(metaDiariaIdeal)}`, position: 'insideTopRight', fontSize: 10, fill: 'hsl(var(--primary))' }} 
-                    />
-                  )}
-                  {totalCustosFixos > 0 && (
-                    <ReferenceLine 
-                      y={totalCustosFixos} 
-                      stroke="hsl(var(--destructive))" 
-                      strokeDasharray="3 3" 
-                      label={{ value: `Custos Fixos ${formatarMoeda(totalCustosFixos)}`, position: 'insideBottomRight', fontSize: 10, fill: 'hsl(var(--destructive))' }} 
-                    />
-                  )}
-                  <Line 
-                    type="monotone" 
-                    dataKey="valor" 
-                    name="valor"
-                    stroke="hsl(var(--success))" 
-                    strokeWidth={2} 
-                    dot={{ fill: 'hsl(var(--success))', r: 4 }} 
-                  />
-                  <Line 
-                    type="monotone" 
-                    dataKey="custoReal" 
-                    name="custoReal"
-                    stroke="hsl(var(--warning))" 
-                    strokeWidth={2} 
-                    dot={{ fill: 'hsl(var(--warning))', r: 3 }} 
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-
-            {/* Legenda manual clara */}
-            <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <div className="w-5 h-0.5 rounded bg-success" />
-                <span>Faturamento do dia ({formatarMoeda(mediaDiaria)} média)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-5 h-0.5 rounded bg-warning" />
-                <span>Custos do dia (fixos + variáveis)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-5 h-0.5 rounded bg-destructive" style={{ borderTop: '2px dashed hsl(var(--destructive))' }} />
-                <span>Custos fixos do mês — linha de referência ({formatarMoeda(totalCustosFixos)})</span>
-              </div>
-              {metaDiariaIdeal > 0 && (
-                <div className="flex items-center gap-2">
-                  <div className="w-5 h-0.5 rounded bg-primary" style={{ borderTop: '2px dashed hsl(var(--primary))' }} />
-                  <span>Meta diária ({formatarMoeda(metaDiariaIdeal)})</span>
-                </div>
-              )}
-            </div>
-
-            {/* Texto educativo — curto e escaneável */}
-            <div className="p-3 bg-muted/30 rounded-lg text-xs text-muted-foreground space-y-1">
-              <p className="font-medium text-foreground text-sm">Como interpretar o gráfico</p>
-              <p><span className="text-success font-medium">Verde</span> = faturamento do dia · <span className="text-warning font-medium">Laranja</span> = custos do dia · <span className="text-destructive font-medium">Vermelho tracejado</span> = custos fixos do mês</p>
-              <p>Lucro quando o faturamento fica acima dos custos.</p>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      <GraficoEvolucaoFaturamento faturamentos={faturamentos} mediaDiaria={mediaDiaria} />
 
       {/* Relatórios foram movidos para o Dashboard */}
 
@@ -647,9 +631,11 @@ export default function MetasCrescimento() {
               </div>
 
               {nenhumNoMes ? (
-                <div className="py-8 text-center rounded-lg bg-muted/20 border border-dashed">
-                  <p className="text-muted-foreground font-medium">Nenhum lançamento neste mês</p>
-                  <p className="text-sm text-muted-foreground mt-1">Lance seu faturamento diário acima para acompanhar seu crescimento.</p>
+                <div className={`py-8 px-4 text-center rounded-lg border ${badgeSemantico.attention}`}>
+                  <p className="font-medium">Nenhum faturamento foi registrado neste mês.</p>
+                  <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
+                    Comece registrando o faturamento do primeiro dia para acompanhar sua evolução.
+                  </p>
                 </div>
               ) : nenhumNoPeriodo ? (
                 <div className="py-6 text-center rounded-lg bg-muted/20">
@@ -711,7 +697,7 @@ export default function MetasCrescimento() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => { if (faturamentoExcluir) { remover(faturamentoExcluir.id); setFaturamentoExcluir(null); } }}
+              onClick={() => { if (faturamentoExcluir) { remover(faturamentoExcluir.data); setFaturamentoExcluir(null); } }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Excluir

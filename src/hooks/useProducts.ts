@@ -1,10 +1,10 @@
 /**
- * Produtos: migração gradual via VITE_USE_API_PRODUCTS.
+ * Produtos via API Java.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { getApiErrorMessage } from '@/lib/api/apiError';
-import { isApiProductsEnabled, logApi, logApiError } from '@/lib/api/config';
+import { getApiErrorMessage, getProdutoDeleteErrorMessage } from '@/lib/api/apiError';
+import { logApi, logApiError } from '@/lib/api/config';
 import {
   atualizarPayloadApiFromForm,
   criarPayloadApi,
@@ -18,18 +18,13 @@ import {
   updateProduct,
 } from '@/services/api/productService';
 import type { CategoriaProduto, TipoProduto } from '@/types';
-import { useProdutos as useProdutosSupabase } from '@/hooks/useProdutos';
-import {
-  FICHAS_TECNICAS_QUERY_KEY,
-  PRODUCTS_API_QUERY_KEY,
-  PRODUCTS_SUPABASE_QUERY_KEY,
-} from '@/lib/products/queryKeys';
+import { apiQueryRetry } from '@/hooks/apiQueryRetry';
+import { PRODUCTS_API_QUERY_KEY } from '@/lib/products/queryKeys';
+import { TECHNICAL_SHEETS_API_QUERY_KEY } from '@/lib/fichas/queryKeys';
 
-export { PRODUCTS_API_QUERY_KEY, PRODUCTS_SUPABASE_QUERY_KEY } from '@/lib/products/queryKeys';
+export { PRODUCTS_API_QUERY_KEY } from '@/lib/products/queryKeys';
 
 const QUERY_KEY = PRODUCTS_API_QUERY_KEY;
-
-export type ProductsDataSource = 'api' | 'supabase';
 
 export type ProdutoInput = {
   nome: string;
@@ -39,9 +34,13 @@ export type ProdutoInput = {
   rendimento?: number;
   tempo_producao?: number;
   categoria?: CategoriaProduto;
+  unidade_rendimento?: import('@/types').UnidadeRendimento | null;
+  /** Quando true, não exibe o toast padrão de sucesso (a tela trata a mensagem). */
+  skipDefaultToast?: boolean;
 };
 
-function useProductsApi() {
+/** Ponto único para a tela de Produtos e demais consumidores. */
+export function useProducts() {
   const queryClient = useQueryClient();
 
   const {
@@ -57,17 +56,21 @@ function useProductsApi() {
       logApi('products', `GET /produtos — ${list.length} item(ns)`);
       return list.map(productApiParaLegado);
     },
-    enabled: isApiProductsEnabled(),
+    retry: apiQueryRetry,
+    staleTime: 60_000,
   });
 
   const adicionarMutation = useMutation({
     mutationFn: async (input: ProdutoInput) => {
-      const created = await createProduct(criarPayloadApi(input));
+      const { skipDefaultToast: _skip, ...product } = input;
+      const created = await createProduct(criarPayloadApi(product));
       return productApiParaLegado(created);
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
-      toast.success('Salvo com sucesso');
+      if (!variables.skipDefaultToast) {
+        toast.success('Salvo com sucesso');
+      }
     },
     onError: (err) => {
       logApiError('products-create', err);
@@ -104,13 +107,12 @@ function useProductsApi() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
-      queryClient.invalidateQueries({ queryKey: FICHAS_TECNICAS_QUERY_KEY });
-      queryClient.invalidateQueries({ queryKey: PRODUCTS_SUPABASE_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: TECHNICAL_SHEETS_API_QUERY_KEY });
       toast.success('Item excluído com sucesso');
     },
     onError: (err) => {
       logApiError('products-delete', err);
-      toast.error(getApiErrorMessage(err));
+      toast.error(getProdutoDeleteErrorMessage(err));
     },
   });
 
@@ -120,7 +122,6 @@ function useProductsApi() {
     error,
     errorMessage: error ? getApiErrorMessage(error) : null,
     isOffline: !!error,
-    dataSource: 'api' as const,
     refetch,
     isFetching,
     adicionar: adicionarMutation.mutate,
@@ -133,32 +134,4 @@ function useProductsApi() {
     atualizando: atualizarMutation.isPending,
     removendo: removerMutation.isPending,
   };
-}
-
-/** Ponto único para a tela de Produtos e demais consumidores. */
-export function useProducts() {
-  const apiEnabled = isApiProductsEnabled();
-  const supabase = useProdutosSupabase({ enabled: !apiEnabled });
-  const api = useProductsApi();
-
-  if (apiEnabled) {
-    return api;
-  }
-
-  return {
-    ...supabase,
-    produtos: supabase.produtos as ProdutoListItem[],
-    dataSource: 'supabase' as const,
-    errorMessage: supabase.error ? String(supabase.error) : null,
-    isOffline: false,
-    refetch: () => {},
-    isFetching: false,
-    adicionarAsync: (input) => supabase.adicionarAsync(input) as Promise<ProdutoListItem>,
-    atualizarAsync: (input) => supabase.atualizarAsync(input) as Promise<ProdutoListItem>,
-    removerAsync: (id) => supabase.removerAsync(id),
-  };
-}
-
-export function isProductsApiMode(): boolean {
-  return isApiProductsEnabled();
 }

@@ -17,13 +17,16 @@ public class ProdutoCostResolver {
 
     private final FichaTecnicaJpaRepository fichaTecnicaJpaRepository;
     private final TechnicalSheetCostCalculator technicalSheetCostCalculator;
+    private final FichaTecnicaComposicaoCostService composicaoCostService;
 
     public ProdutoCostResolver(
             FichaTecnicaJpaRepository fichaTecnicaJpaRepository,
-            TechnicalSheetCostCalculator technicalSheetCostCalculator
+            TechnicalSheetCostCalculator technicalSheetCostCalculator,
+            FichaTecnicaComposicaoCostService composicaoCostService
     ) {
         this.fichaTecnicaJpaRepository = fichaTecnicaJpaRepository;
         this.technicalSheetCostCalculator = technicalSheetCostCalculator;
+        this.composicaoCostService = composicaoCostService;
     }
 
     public record CustoProdutoResolvido(BigDecimal custoBase) {
@@ -42,6 +45,13 @@ public class ProdutoCostResolver {
             return new CustoProdutoResolvido(custoCompra.setScale(SaleFeeCalculator.MONEY_SCALE, RoundingMode.HALF_UP));
         }
 
+        if (produto.getTipo() == TipoProdutoBanco.PREPARO) {
+            return new CustoProdutoResolvido(
+                    composicaoCostService.custoUnitarioPreparo(produto, negocioId)
+                            .setScale(SaleFeeCalculator.MONEY_SCALE, RoundingMode.HALF_UP)
+            );
+        }
+
         FichaTecnicaEntity ficha = fichaTecnicaJpaRepository.findByNegocio_IdAndProduto_Id(negocioId, produto.getId())
                 .orElseThrow(() -> new BusinessException(
                         "FIC_INEXISTENTE",
@@ -49,8 +59,9 @@ public class ProdutoCostResolver {
                         HttpStatus.BAD_REQUEST
                 ));
 
+        BigDecimal custoTotal = composicaoCostService.calcularCustoTotalMateriais(ficha, negocioId);
         BigDecimal custoUnitario = technicalSheetCostCalculator.custoUnitarioProducao(
-                ficha.getCustoTotalMateriais(),
+                custoTotal,
                 produto.getRendimento()
         );
         return new CustoProdutoResolvido(custoUnitario);
@@ -58,5 +69,9 @@ public class ProdutoCostResolver {
 
     public boolean isRevenda(ProdutoEntity produto) {
         return produto.getTipo() == TipoProdutoBanco.REVENDA;
+    }
+
+    public boolean isPreparo(ProdutoEntity produto) {
+        return produto.getTipo() == TipoProdutoBanco.PREPARO;
     }
 }

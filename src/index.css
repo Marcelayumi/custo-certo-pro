@@ -44,6 +44,20 @@
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 100%;
 
+    /* Sistema de cores semânticas do dashboard (4 níveis com significado consistente) */
+    /* 1. Neutro/informativo — dado real, sem julgamento (#EEF2F6 / #5B7A94) */
+    --neutral-surface: 210 30% 95%;
+    --neutral-surface-foreground: 207 28% 42%;
+    /* 2. Positivo — resultado favorável (verde) */
+    --positive-surface: 142 45% 92%;
+    --positive-surface-foreground: 142 60% 30%;
+    /* 3. Atenção/sugestão — nudge de boa prática (âmbar suave #FDF3D9 / #B8860B ajustado p/ AA) */
+    --attention-surface: 43 85% 92%;
+    --attention-surface-foreground: 43 90% 28%;
+    /* 4. Risco/crítico — está afetando o resultado (vermelho) */
+    --critical-surface: 0 80% 96%;
+    --critical-surface-foreground: 0 72% 42%;
+
     --border: 35 25% 88%;
     --input: 35 25% 88%;
     --ring: 24 85% 55%;
@@ -96,6 +110,16 @@
 
     --destructive: 0 62% 40%;
     --destructive-foreground: 0 0% 100%;
+
+    /* Sistema de cores semânticas do dashboard (variantes para tema escuro) */
+    --neutral-surface: 210 20% 18%;
+    --neutral-surface-foreground: 207 30% 72%;
+    --positive-surface: 142 30% 16%;
+    --positive-surface-foreground: 142 55% 65%;
+    --attention-surface: 43 40% 18%;
+    --attention-surface-foreground: 43 85% 62%;
+    --critical-surface: 0 40% 18%;
+    --critical-surface-foreground: 0 75% 68%;
 
     --border: 25 18% 20%;
     --input: 25 18% 20%;

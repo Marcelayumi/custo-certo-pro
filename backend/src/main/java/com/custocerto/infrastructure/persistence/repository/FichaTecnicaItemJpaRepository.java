@@ -17,14 +17,24 @@ public interface FichaTecnicaItemJpaRepository extends JpaRepository<FichaTecnic
     @Query("SELECT CASE WHEN COUNT(e) > 0 THEN true ELSE false END FROM FichaTecnicaItemEntity e WHERE e.insumo.id = :insumoId AND e.fichaTecnica.negocio.id = :negocioId")
     boolean existsVinculoAtivo(@Param("insumoId") UUID insumoId, @Param("negocioId") UUID negocioId);
 
+    @Query("""
+            SELECT CASE WHEN COUNT(e) > 0 THEN true ELSE false END
+            FROM FichaTecnicaItemEntity e
+            WHERE e.preparoProduto.id = :preparoProdutoId
+              AND e.fichaTecnica.negocio.id = :negocioId
+            """)
+    boolean existsPreparoReferenciado(
+            @Param("preparoProdutoId") UUID preparoProdutoId,
+            @Param("negocioId") UUID negocioId
+    );
+
     @Query(
             value = """
                     SELECT i.ficha_tecnica_id AS fichaTecnicaId,
                            COUNT(i.id) AS quantidadeItens,
-                           SUM(CASE WHEN ins.tipo = 'EMBALAGEM'::tipo_insumo THEN 1 ELSE 0 END) AS quantidadeEmbalagem
+                           SUM(CASE WHEN i.tipo_item = 'EMBALAGEM' THEN 1 ELSE 0 END) AS quantidadeEmbalagem
                     FROM ficha_tecnica_item i
                     JOIN ficha_tecnica f ON f.id = i.ficha_tecnica_id
-                    JOIN insumo ins ON ins.id = i.insumo_id
                     WHERE f.negocio_id = :negocioId
                     GROUP BY i.ficha_tecnica_id
                     """,

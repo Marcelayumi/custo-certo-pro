@@ -2,6 +2,7 @@ package com.custocerto.infrastructure.persistence.entity;
 
 import com.custocerto.domain.model.CategoriaProduto;
 import com.custocerto.domain.model.TipoProdutoBanco;
+import com.custocerto.domain.model.UnidadeMedida;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -49,6 +50,10 @@ public class ProdutoEntity {
 
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal rendimento = BigDecimal.ONE;
+
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(name = "unidade_rendimento")
+    private UnidadeMedida unidadeRendimento;
 
     @Column(name = "tempo_producao_minutos", nullable = false)
     private int tempoProducaoMinutos;

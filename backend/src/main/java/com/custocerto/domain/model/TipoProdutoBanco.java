@@ -6,5 +6,6 @@ package com.custocerto.domain.model;
 public enum TipoProdutoBanco {
     UNITARIO,
     RECEITA,
-    REVENDA
+    REVENDA,
+    PREPARO
 }

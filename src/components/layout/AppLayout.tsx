@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { 
   LayoutDashboard, 
   Carrot, 
@@ -17,12 +17,14 @@ import { LogOut } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/auth/AuthProvider';
+import { useNomeUsuarioExibicao } from '@/hooks/useNomeUsuarioExibicao';
+import { AppFooter } from '@/components/layout/AppFooter';
 
 const menuItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/ingredientes', icon: Carrot, label: 'Ingredientes e Embalagens' },
   { to: '/produtos', icon: Package, label: 'Produtos' },
-  { to: '/fichas-tecnicas', icon: FileText, label: 'Fichas Técnicas' },
+  { to: '/fichas-tecnicas', icon: FileText, label: 'Ficha Técnica' },
   { to: '/custos', icon: Settings, label: 'Custos Fixos e Variáveis' },
   { to: '/precificacao', icon: Calculator, label: 'Precificar Produto' },
   { to: '/metas', icon: Target, label: 'Metas & Crescimento' },
@@ -31,10 +33,13 @@ const menuItems = [
 
 export function AppLayout() {
   const [menuAberto, setMenuAberto] = useState(false);
+  const navigate = useNavigate();
   const { user, signOut } = useAuth();
+  const { nomeExibicao, iniciais } = useNomeUsuarioExibicao();
 
   const handleLogout = async () => {
     await signOut();
+    navigate('/login', { replace: true });
   };
 
   return (
@@ -76,6 +81,19 @@ export function AppLayout() {
           </div>
         </div>
 
+        {user?.nome && nomeExibicao && (
+          <div className="px-3 pt-3">
+            <div className="flex items-center gap-3 rounded-lg bg-sidebar-accent/60 px-3 py-2.5">
+              <div className="w-9 h-9 shrink-0 rounded-full bg-primary/20 text-sidebar-primary flex items-center justify-center text-sm font-semibold">
+                {iniciais}
+              </div>
+              <p className="text-sm font-medium text-sidebar-foreground truncate" title={nomeExibicao}>
+                {nomeExibicao}
+              </p>
+            </div>
+          </div>
+        )}
+
         <nav className="p-3 space-y-1">
           {menuItems.map((item) => (
             <NavLink
@@ -95,32 +113,26 @@ export function AppLayout() {
         </nav>
 
         <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-sidebar-border">
-          <p className="text-xs text-sidebar-foreground/50 text-center">
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full justify-start border-sidebar-border bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            onClick={handleLogout}
+          >
+            <LogOut size={16} className="mr-2" />
+            Sair
+          </Button>
+          <p className="text-[10px] text-sidebar-foreground/50 text-center mt-3">
             Versão 3.0.0
           </p>
-          <div className="mt-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full justify-start"
-              onClick={handleLogout}
-            >
-              <LogOut size={16} className="mr-2" />
-              Sair
-            </Button>
-            {user?.email && (
-              <p className="text-[10px] text-sidebar-foreground/60 mt-2 truncate" title={user.email}>
-                {user.email}
-              </p>
-            )}
-          </div>
         </div>
       </aside>
 
-      <main className="lg:ml-64 pt-14 lg:pt-0 min-h-screen">
-        <div className="p-4 lg:p-8">
+      <main className="lg:ml-64 pt-14 lg:pt-0 min-h-screen flex flex-col">
+        <div className="flex-1 p-4 lg:p-8">
           <Outlet />
         </div>
+        <AppFooter />
       </main>
     </div>
   );

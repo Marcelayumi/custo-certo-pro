@@ -1,78 +1,191 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+
 import type { ReactNode } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
-import { supabase } from '@/integrations/supabase/client';
+
+import {
+
+  fetchMe,
+
+  type AuthResponse,
+
+  type AuthUser,
+
+} from '@/services/api/authService';
+
+import {
+
+  clearAccessToken,
+
+  getAccessToken,
+
+  setAccessToken,
+
+} from '@/lib/auth/tokenStorage';
+
+import { clearApiAuthCache, syncApiAuthToken } from '@/services/api/apiClient';
+
+import { ApiHttpError } from '@/services/api/apiClient';
+
+
+
+export type { AuthUser };
+
+
 
 type AuthContextValue = {
-  session: Session | null;
-  user: User | null;
+
+  user: AuthUser | null;
+
+  isAuthenticated: boolean;
+
   loading: boolean;
+
+  completeAuth: (response: AuthResponse) => void;
+
   signOut: () => Promise<void>;
+
 };
+
+
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
+
+  const [user, setUser] = useState<AuthUser | null>(null);
+
   const [loading, setLoading] = useState(true);
-  const [claimedForUserId, setClaimedForUserId] = useState<string | null>(null);
+
+
+
+  const completeAuth = useCallback((response: AuthResponse) => {
+
+    setAccessToken(response.accessToken);
+
+    syncApiAuthToken(response.accessToken);
+
+    setUser(response.user);
+
+  }, []);
+
+
 
   useEffect(() => {
+
     let mounted = true;
 
+
+
     const init = async () => {
-      const { data } = await supabase.auth.getSession();
-      if (!mounted) return;
-      setSession(data.session ?? null);
-      setUser(data.session?.user ?? null);
-      setLoading(false);
+
+      const token = getAccessToken();
+
+      if (!token) {
+
+        if (mounted) setLoading(false);
+
+        return;
+
+      }
+
+
+
+      syncApiAuthToken(token);
+
+
+
+      try {
+
+        const me = await fetchMe();
+
+        if (mounted) setUser(me);
+
+      } catch (error) {
+
+        if (error instanceof ApiHttpError && (error.status === 401 || error.status === 403)) {
+
+          clearAccessToken();
+
+          clearApiAuthCache();
+
+          if (mounted) setUser(null);
+
+        }
+
+      } finally {
+
+        if (mounted) setLoading(false);
+
+      }
+
     };
+
+
 
     init();
 
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      setUser(nextSession?.user ?? null);
-      setLoading(false);
-    });
+
 
     return () => {
+
       mounted = false;
-      subscription.subscription.unsubscribe();
+
     };
+
   }, []);
 
-  useEffect(() => {
-    // Para o MVP: garantir que dados legados (antes de RLS) fiquem vinculados ao usuário correto.
-    if (!user?.id) return;
-    if (claimedForUserId === user.id) return;
 
-    const run = async () => {
-      try {
-        await supabase.rpc('claim_legacy_data_for_marcelayumi');
-      } catch {
-        // Se a migration não tiver sido aplicada ainda, só ignoramos.
-      } finally {
-        setClaimedForUserId(user.id);
-      }
-    };
 
-    run();
-  }, [user?.id, claimedForUserId]);
+  const signOut = useCallback(async () => {
 
-  const signOut = async () => {
-    await supabase.auth.signOut();
-  };
+    clearAccessToken();
 
-  const value = useMemo(() => ({ session, user, loading, signOut }), [session, user, loading]);
+    clearApiAuthCache();
+
+    setUser(null);
+
+  }, []);
+
+
+
+  const value = useMemo(
+
+    () => ({
+
+      user,
+
+      isAuthenticated: !!user,
+
+      loading,
+
+      completeAuth,
+
+      signOut,
+
+    }),
+
+    [user, loading, completeAuth, signOut]
+
+  );
+
+
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+
 }
 
+
+
 export function useAuth() {
+
   const ctx = useContext(AuthContext);
+
   if (!ctx) throw new Error('useAuth deve ser usado dentro de AuthProvider');
+
   return ctx;
+
 }
+
 

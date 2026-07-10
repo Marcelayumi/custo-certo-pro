@@ -1,4 +1,4 @@
-/** Flags e utilitários da migração gradual frontend → backend Java. */
+/** Utilitários da API Java no frontend. */
 
 export function getApiBaseUrl(): string {
   const raw = import.meta.env.VITE_API_BASE_URL;
@@ -9,34 +9,8 @@ export function getApiBaseUrl(): string {
   return fallback;
 }
 
-export function isApiProductsEnabled(): boolean {
-  return import.meta.env.VITE_USE_API_PRODUCTS === 'true';
-}
-
-export function isApiInsumosEnabled(): boolean {
-  return import.meta.env.VITE_USE_API_INSUMOS === 'true';
-}
-
-/** true = leitura de fichas técnicas via GET /fichas-tecnicas (Fase 2). */
-export function isApiFichasEnabled(): boolean {
-  return import.meta.env.VITE_USE_API_FICHAS === 'true';
-}
-
-/**
- * true = gravação via PUT /produtos/{id}/ficha-tecnica (Fase 3).
- * false = save Supabase legado.
- * Recomendado com VITE_USE_API_INSUMOS=true e VITE_USE_API_FICHAS=true.
- */
-export function isApiFichaWriteEnabled(): boolean {
-  return import.meta.env.VITE_USE_API_FICHA_WRITE === 'true';
-}
-
-/** Carregar composição da ficha via API (detalhe), não Supabase. */
-export function shouldLoadFichaDetailFromApi(): boolean {
-  return isApiFichasEnabled() || isApiFichaWriteEnabled();
-}
-
-export const API_REQUEST_TIMEOUT_MS = 30_000;
+/** Em DEV, timeout menor para não travar a UI ~30s quando o backend está parado. */
+export const API_REQUEST_TIMEOUT_MS = import.meta.env.DEV ? 8_000 : 30_000;
 
 export function logApi(scope: string, message: string, detail?: unknown): void {
   if (!import.meta.env.DEV) return;
@@ -49,4 +23,9 @@ export function logApi(scope: string, message: string, detail?: unknown): void {
 
 export function logApiError(scope: string, error: unknown): void {
   console.error(`[CustoCerto API:${scope}]`, error);
+}
+
+export function logDashboardStaleHint(reason: string): void {
+  if (!import.meta.env.DEV) return;
+  logApi('dashboard', `possível stale cache — ${reason}`);
 }

@@ -1,153 +1,145 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
-import { format, startOfMonth, endOfMonth, differenceInDays } from 'date-fns';
+import { format, differenceInDays, endOfMonth } from 'date-fns';
+import {
+  calcularMediaEProjecao,
+  referenciaCalculoParaMes,
+} from '@/lib/faturamento/projecaoFaturamento';
+import { apiQueryRetry } from '@/hooks/apiQueryRetry';
+import { RELATORIO_TODOS_MESES_QUERY_KEY } from '@/hooks/useRelatorioTodosMeses';
+import { getApiErrorMessage } from '@/lib/api/apiError';
+import {
+  buildFaturamentoUpsertApi,
+  faturamentoApiParaLegado,
+  type FaturamentoDiarioLegado,
+} from '@/lib/api/faturamentoMappers';
+import { faturamentoMesQueryKey } from '@/lib/faturamento/queryKeys';
+import {
+  deleteFaturamentoDia,
+  fetchFaturamentoMes,
+  upsertFaturamentoDia,
+} from '@/services/api/faturamentoService';
+import type { FaturamentoMesApi } from '@/types/faturamento';
 
-interface FaturamentoDiario {
-  id: string;
+type FaturamentoInput = {
   data: string;
   total: number;
-  credito: number | null;
-  debito: number | null;
-  dinheiro: number | null;
-  pix: number | null;
-  created_at: string;
-  updated_at: string;
-}
+  credito?: number;
+  debito?: number;
+  dinheiro?: number;
+  pix?: number;
+};
 
-export function useFaturamento(mesReferencia: Date = new Date()) {
+export function useFaturamento(mesReferencia: Date = new Date(), diasFuncionamentoMes = 26) {
   const queryClient = useQueryClient();
-  
-  const inicioMes = format(startOfMonth(mesReferencia), 'yyyy-MM-dd');
-  const fimMes = format(endOfMonth(mesReferencia), 'yyyy-MM-dd');
+  const mes = format(mesReferencia, 'yyyy-MM');
 
-  const { data: faturamentos = [], isLoading } = useQuery({
-    queryKey: ['faturamento-diario', inicioMes, fimMes],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('faturamento_diario')
-        .select('*')
-        .gte('data', inicioMes)
-        .lte('data', fimMes)
-        .order('data', { ascending: true });
-      
-      if (error) throw error;
-      return data as FaturamentoDiario[];
-    },
+  const { data: mesApiRaw, isLoading, isFetching, isPending } = useQuery({
+    queryKey: faturamentoMesQueryKey(mes),
+    queryFn: ({ queryKey }) => fetchFaturamentoMes(queryKey[2] as string),
+    retry: apiQueryRetry,
   });
 
+  const mesApi = mesApiRaw?.mes === mes ? mesApiRaw : undefined;
+  const mesSincronizado = !!mesApi;
+
+  const faturamentos: FaturamentoDiarioLegado[] = (mesApi?.dias ?? []).map(faturamentoApiParaLegado);
+
+  const getFaturamentosCache = (): FaturamentoDiarioLegado[] => {
+    const cached = queryClient.getQueryData<FaturamentoMesApi>(faturamentoMesQueryKey(mes));
+    if (!cached || cached.mes !== mes) return [];
+    return (cached.dias ?? []).map(faturamentoApiParaLegado);
+  };
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: faturamentoMesQueryKey(mes) });
+    queryClient.invalidateQueries({ queryKey: ['faturamento-diario'] });
+    queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
+    queryClient.invalidateQueries({ queryKey: RELATORIO_TODOS_MESES_QUERY_KEY });
+  };
+
   const salvarMutation = useMutation({
-    mutationFn: async (dados: {
-      data: string;
-      total: number;
-      credito?: number;
-      debito?: number;
-      dinheiro?: number;
-      pix?: number;
-    }) => {
-      // Upsert: inserir ou atualizar se já existir
-      const { data, error } = await supabase
-        .from('faturamento_diario')
-        .upsert({
-          data: dados.data,
-          total: dados.total,
-          credito: dados.credito ?? 0,
-          debito: dados.debito ?? 0,
-          dinheiro: dados.dinheiro ?? 0,
-          pix: dados.pix ?? 0,
-        }, { onConflict: 'user_id,data' })
-        .select()
-        .single();
-      
-      if (error) throw error;
-      return data;
+    mutationFn: async (dados: FaturamentoInput) => {
+      return upsertFaturamentoDia(dados.data, buildFaturamentoUpsertApi(dados));
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['faturamento-diario'] });
-      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
-      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      invalidate();
       toast.success('Salvo com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao salvar faturamento:', error);
-      toast.error('Não foi possível salvar. Tente novamente.');
+      toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
     },
   });
 
   const atualizarMutation = useMutation({
-    mutationFn: async (dados: {
-      id: string;
-      data: string;
-      total: number;
-      credito?: number;
-      debito?: number;
-      dinheiro?: number;
-      pix?: number;
-    }) => {
-      const { data, error } = await supabase
-        .from('faturamento_diario')
-        .update({
-          data: dados.data,
-          total: dados.total,
-          credito: dados.credito ?? 0,
-          debito: dados.debito ?? 0,
-          dinheiro: dados.dinheiro ?? 0,
-          pix: dados.pix ?? 0,
+    mutationFn: async (dados: FaturamentoInput & { id: string }) => {
+      const lista = getFaturamentosCache();
+      const atual = lista.find((f) => f.id === dados.id);
+      const dataOriginal = atual?.data ?? dados.data;
+
+      if (dataOriginal !== dados.data) {
+        await deleteFaturamentoDia(dataOriginal);
+      }
+
+      return upsertFaturamentoDia(
+        dados.data,
+        buildFaturamentoUpsertApi({
+          ...dados,
+          version: dataOriginal === dados.data ? atual?.version : undefined,
         })
-        .eq('id', dados.id)
-        .select()
-        .single();
-      
-      if (error) throw error;
-      return data;
+      );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['faturamento-diario'] });
-      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
-      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      invalidate();
       toast.success('Alterações atualizadas');
     },
     onError: (error) => {
       console.error('Erro ao atualizar faturamento:', error);
-      toast.error('Não foi possível salvar. Tente novamente.');
+      toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
     },
   });
 
   const removerMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('faturamento_diario')
-        .delete()
-        .eq('id', id);
-      
-      if (error) throw error;
+    mutationFn: async (dataOuId: string) => {
+      const lista = getFaturamentosCache();
+      const porId = lista.find((f) => f.id === dataOuId);
+      const data = porId?.data ?? dataOuId;
+      await deleteFaturamentoDia(data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['faturamento-diario'] });
-      queryClient.invalidateQueries({ queryKey: ['meses-com-dados'] });
-      queryClient.invalidateQueries({ queryKey: ['relatorio-todos-meses'] });
+      invalidate();
       toast.success('Item excluído com sucesso');
     },
     onError: (error) => {
       console.error('Erro ao remover faturamento:', error);
-      toast.error('Não foi possível excluir. Tente novamente.');
+      toast.error(getApiErrorMessage(error) || 'Não foi possível excluir. Tente novamente.');
     },
   });
 
-  // Cálculos automáticos
-  const totalMes = faturamentos.reduce((acc, f) => acc + Number(f.total), 0);
-  const diasLancados = faturamentos.length;
-  const mediaDiaria = diasLancados > 0 ? totalMes / diasLancados : 0;
-  const projecaoMensal = mediaDiaria * 30;
-  
-  // Dias no mês atual
+  const totalMes = mesSincronizado ? Number(mesApi!.totalMensal) : 0;
+  const diasLancados = mesSincronizado ? faturamentos.length : 0;
+  const referenciaCalculo = referenciaCalculoParaMes(mesReferencia);
+  const {
+    mediaDiaria,
+    projecaoMensal,
+    diasUteisDecorridos,
+    diasUteisRestantes,
+  } = calcularMediaEProjecao(totalMes, mesReferencia, diasFuncionamentoMes, referenciaCalculo);
+
   const hoje = new Date();
   const diaAtual = hoje.getDate();
   const diasRestantes = differenceInDays(endOfMonth(hoje), hoje);
 
+  const carregandoMes = isFetching || (isPending && !mesSincronizado);
+
   return {
     faturamentos,
     isLoading,
+    isFetching,
+    carregandoMes,
+    mesSincronizado,
+    mesConsultado: mes,
     salvar: salvarMutation.mutate,
     atualizar: atualizarMutation.mutate,
     remover: removerMutation.mutate,
@@ -155,7 +147,17 @@ export function useFaturamento(mesReferencia: Date = new Date()) {
     diasLancados,
     mediaDiaria,
     projecaoMensal,
+    diasUteisDecorridos,
+    diasUteisRestantes,
     diaAtual,
     diasRestantes,
+    totaisPorPagamento: mesApi
+      ? {
+          credito: Number(mesApi.totalCredito),
+          debito: Number(mesApi.totalDebito),
+          pix: Number(mesApi.totalPix),
+          dinheiro: Number(mesApi.totalDinheiro),
+        }
+      : undefined,
   };
 }

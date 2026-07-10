@@ -7,6 +7,7 @@ import com.custocerto.application.mapper.ProdutoMapper;
 import com.custocerto.application.port.ProdutoFichaTecnicaVinculoPort;
 import com.custocerto.domain.model.TipoProduto;
 import com.custocerto.domain.model.TipoProdutoBanco;
+import com.custocerto.domain.model.UnidadeMedida;
 import com.custocerto.exception.BusinessException;
 import com.custocerto.infrastructure.persistence.entity.NegocioEntity;
 import com.custocerto.infrastructure.persistence.entity.ProdutoEntity;
@@ -44,17 +45,10 @@ public class ProdutoService {
     public ProdutoResponse criar(ProdutoCreateRequest request) {
         NegocioEntity negocio = mvpNegocioResolver.resolveOrThrow();
         String nome = validarNome(request.nome());
-        TipoProdutoBanco tipoBanco = ProdutoMapper.toBanco(request.tipo());
+        BigDecimal rendimento = resolverRendimento(request.tipo(), request.rendimento());
+        UnidadeMedida unidadeRendimento = resolverUnidadeRendimento(request.tipo(), request.unidadeRendimento());
+        TipoProdutoBanco tipoBanco = ProdutoMapper.toBanco(request.tipo(), rendimento);
         BigDecimal custoPersistido = resolverCustoCompraPersistido(request.tipo(), request.custoCompra());
-
-        BigDecimal rendimento = request.rendimento() != null ? request.rendimento() : BigDecimal.ONE;
-        if (rendimento.compareTo(BigDecimal.ONE) < 0) {
-            throw new BusinessException(
-                    "VAL_ERRO_VALIDACAO",
-                    "Rendimento deve ser maior ou igual a 1.",
-                    HttpStatus.BAD_REQUEST
-            );
-        }
 
         int tempo = request.tempoProducaoMinutos() != null ? request.tempoProducaoMinutos() : 0;
         if (tempo < 0) {
@@ -75,7 +69,8 @@ public class ProdutoService {
                 tipoBanco,
                 rendimento,
                 tempo,
-                custoPersistido
+                custoPersistido,
+                unidadeRendimento
         );
         return produtoMapper.toResponse(produtoJpaRepository.save(entity));
     }
@@ -109,10 +104,11 @@ public class ProdutoService {
         }
 
         String nome = validarNome(request.nome());
-        TipoProdutoBanco tipoBanco = ProdutoMapper.toBanco(request.tipo());
+        UnidadeMedida unidadeRendimento = resolverUnidadeRendimento(request.tipo(), request.unidadeRendimento());
+        TipoProdutoBanco tipoBanco = ProdutoMapper.toBanco(request.tipo(), request.rendimento());
         BigDecimal custoPersistido = resolverCustoCompraPersistido(request.tipo(), request.custoCompra());
 
-        produtoMapper.applyUpdate(entity, nome, request, tipoBanco, custoPersistido);
+        produtoMapper.applyUpdate(entity, nome, request, tipoBanco, custoPersistido, unidadeRendimento);
         entity.setAtualizadoEm(OffsetDateTime.now());
 
         return produtoMapper.toResponse(produtoJpaRepository.save(entity));
@@ -127,6 +123,14 @@ public class ProdutoService {
             throw new BusinessException(
                     "PRODUTO_VINCULO_FICHA_TECNICA",
                     "Este produto possui ficha técnica e não pode ser excluído.",
+                    HttpStatus.CONFLICT
+            );
+        }
+
+        if (produtoFichaTecnicaVinculoPort.preparoReferenciadoEmFichaTecnica(id, negocio.getId())) {
+            throw new BusinessException(
+                    "PRODUTO_VINCULO_PREPARO",
+                    "Este preparo está sendo utilizado em outras fichas técnicas e não pode ser excluído.",
                     HttpStatus.CONFLICT
             );
         }
@@ -156,8 +160,44 @@ public class ProdutoService {
         return nome.trim();
     }
 
+    private static BigDecimal resolverRendimento(TipoProduto tipo, BigDecimal rendimento) {
+        BigDecimal valor = rendimento != null ? rendimento : BigDecimal.ONE;
+        if (tipo == TipoProduto.PREPARO) {
+            if (valor.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessException(
+                        "VAL_ERRO_VALIDACAO",
+                        "Rendimento do preparo deve ser maior que zero.",
+                        HttpStatus.BAD_REQUEST
+                );
+            }
+            return valor;
+        }
+        if (valor.compareTo(BigDecimal.ONE) < 0) {
+            throw new BusinessException(
+                    "VAL_ERRO_VALIDACAO",
+                    "Rendimento deve ser maior ou igual a 1.",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+        return valor;
+    }
+
+    private static UnidadeMedida resolverUnidadeRendimento(TipoProduto tipo, UnidadeMedida unidadeRendimento) {
+        if (tipo != TipoProduto.PREPARO) {
+            return null;
+        }
+        if (unidadeRendimento == null) {
+            throw new BusinessException(
+                    "PRODUTO_UNIDADE_RENDIMENTO_OBRIGATORIA",
+                    "Preparo exige unidade de rendimento (g, ml ou unidade).",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+        return unidadeRendimento;
+    }
+
     /**
-     * REVENDA: custo obrigatório e &gt; 0. PRODUCAO: custo deve ser ausente/null.
+     * REVENDA: custo obrigatório e &gt; 0. PRODUCAO/PREPARO: custo deve ser ausente/null.
      */
     private static BigDecimal resolverCustoCompraPersistido(TipoProduto tipo, BigDecimal custoCompra) {
         if (tipo == TipoProduto.REVENDA) {

@@ -2,6 +2,7 @@ package com.custocerto.application.dto;
 
 import com.custocerto.domain.model.CategoriaProduto;
 import com.custocerto.domain.model.TipoProduto;
+import com.custocerto.domain.model.UnidadeMedida;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -30,6 +31,8 @@ public record ProdutoUpdateRequest(
         @NotNull
         @DecimalMin(value = "1", inclusive = true)
         BigDecimal rendimento,
+
+        UnidadeMedida unidadeRendimento,
 
         @Min(0)
         @NotNull

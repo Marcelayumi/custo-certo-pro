@@ -133,7 +133,15 @@ export function getAuthErrorMessage(error: unknown): string {
     }
   }
   if (error instanceof Error) {
-    return error.message;
+    const msg = error.message.trim();
+    if (
+      msg === 'Failed to fetch' ||
+      msg === 'NetworkError when attempting to fetch resource.' ||
+      msg.toLowerCase().includes('networkerror')
+    ) {
+      return 'Não foi possível conectar ao servidor. Abra o app em http://localhost:8081 e confira se a API está rodando (porta 8080).';
+    }
+    return msg;
   }
   return 'Não foi possível completar a operação.';
 }

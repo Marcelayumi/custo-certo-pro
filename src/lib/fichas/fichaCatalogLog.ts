@@ -1,10 +1,9 @@
 import { logApi } from '@/lib/api/config';
+import { recordFichaSaveJava } from '@/lib/legacy/stabilizationMetrics';
 import type { FichaResumo } from '@/lib/products/enrichProdutos';
-import type { TechnicalSheetsDataSource } from '@/hooks/useTechnicalSheets';
 
 export function logFichaCatalogConsistency(input: {
   scope?: string;
-  dataSource: TechnicalSheetsDataSource;
   fichas: FichaResumo[];
   produtoIds: Set<string> | string[];
   isOffline?: boolean;
@@ -13,14 +12,10 @@ export function logFichaCatalogConsistency(input: {
   const prefix = input.scope ? `[${input.scope}] ` : '';
 
   const fichasOrfas = input.fichas.filter((f) => !produtoIds.has(f.produto_id));
-  const produtosSemFichaNoResumo =
-    input.dataSource === 'api'
-      ? `fichas API=${input.fichas.length}`
-      : `fichas Supabase=${input.fichas.length}`;
 
   logApi(
     'ficha-catalog',
-    `${prefix}origem fichas=${input.dataSource} | ${produtosSemFichaNoResumo}${input.isOffline ? ' | API offline' : ''}`
+    `${prefix}fichas=${input.fichas.length}${input.isOffline ? ' | API offline' : ''}`
   );
 
   if (fichasOrfas.length > 0) {
@@ -30,23 +25,13 @@ export function logFichaCatalogConsistency(input: {
       amostra,
       fichasOrfas.length > 5 ? `… +${fichasOrfas.length - 5}` : ''
     );
-  }
-
-  if (input.dataSource === 'api' && fichasOrfas.length > 0) {
     console.warn(
       `[CustoCerto ficha-catalog]${prefix} Possível divergência de IDs entre fichas API e catálogo de produtos.`
     );
   }
 }
 
-export function logFichaFallbackActive(reason: string): void {
-  logApi('ficha-catalog', `fallback Supabase ativo: ${reason}`);
-}
-
 export function logFichaSaveApi(produtoId: string): void {
+  recordFichaSaveJava();
   logApi('ficha-write', `save concluído via API Java — produto=${produtoId}`);
-}
-
-export function logFichaSaveFallback(reason: string): void {
-  logApi('ficha-write', `save via Supabase — ${reason}`);
 }

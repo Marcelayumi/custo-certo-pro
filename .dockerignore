@@ -1,0 +1,32 @@
+# Contexto de build = raiz do repo. Exclui o que não deve ir para a imagem.
+# Frontend / Node
+node_modules
+dist
+.vite
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Backend build
+backend/target
+backend/.idea
+backend/*.iml
+
+# Git / IDE / SO
+.git
+.gitignore
+.idea
+.vscode
+*.log
+.DS_Store
+Thumbs.db
+
+# Ambiente
+.env
+.env.*
+backend/.env
+backend/.env.*
+
+# Documentação pesada não necessária no build
+*.md
+docs

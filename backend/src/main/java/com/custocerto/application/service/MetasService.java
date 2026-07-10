@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -29,15 +30,18 @@ public class MetasService {
     private final MvpNegocioResolver mvpNegocioResolver;
     private final ConfiguracaoNegocioJpaRepository configuracaoNegocioJpaRepository;
     private final RelatorioMensalService relatorioMensalService;
+    private final ProjecaoFaturamentoCalculator projecaoFaturamentoCalculator;
 
     public MetasService(
             MvpNegocioResolver mvpNegocioResolver,
             ConfiguracaoNegocioJpaRepository configuracaoNegocioJpaRepository,
-            RelatorioMensalService relatorioMensalService
+            RelatorioMensalService relatorioMensalService,
+            ProjecaoFaturamentoCalculator projecaoFaturamentoCalculator
     ) {
         this.mvpNegocioResolver = mvpNegocioResolver;
         this.configuracaoNegocioJpaRepository = configuracaoNegocioJpaRepository;
         this.relatorioMensalService = relatorioMensalService;
+        this.projecaoFaturamentoCalculator = projecaoFaturamentoCalculator;
     }
 
     @Transactional(readOnly = true)
@@ -107,29 +111,35 @@ public class MetasService {
             faltaParaMeta = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         }
 
-        int diasRestantes = Math.max(diasFuncionamentoMes - diasComFaturamento, 1);
+        LocalDate hoje = LocalDate.now();
+        int diasUteisDecorridos = projecaoFaturamentoCalculator.diasUteisDecorridos(
+                ym,
+                diasFuncionamentoMes,
+                hoje
+        );
+        int diasRestantes = projecaoFaturamentoCalculator.diasUteisRestantes(
+                ym,
+                diasFuncionamentoMes,
+                hoje
+        );
 
         BigDecimal necessarioPorDia = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         if (faltaParaMeta.signum() > 0) {
+            int divisorDiasRestantes = Math.max(diasRestantes, 1);
             necessarioPorDia = faltaParaMeta.divide(
-                    BigDecimal.valueOf(diasRestantes),
+                    BigDecimal.valueOf(divisorDiasRestantes),
                     MONEY_SCALE,
                     RoundingMode.HALF_UP
             );
         }
 
-        BigDecimal mediaDiariaAtual = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        if (diasComFaturamento > 0) {
-            mediaDiariaAtual = realizado.divide(
-                    BigDecimal.valueOf(diasComFaturamento),
-                    MONEY_SCALE,
-                    RoundingMode.HALF_UP
-            );
-        }
+        BigDecimal mediaDiariaAtual = projecaoFaturamentoCalculator.mediaDiaria(realizado, diasUteisDecorridos);
 
         int diasNoMesCalendario = ym.lengthOfMonth();
-        BigDecimal projecaoFaturamento = mediaDiariaAtual.multiply(BigDecimal.valueOf(diasNoMesCalendario))
-                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal projecaoFaturamento = projecaoFaturamentoCalculator.projecaoMensal(
+                mediaDiariaAtual,
+                diasFuncionamentoMes
+        );
 
         BigDecimal pontoEquilibrioMensal = demo.totalCustosFixosEfetivos()
                 .add(demo.totalDespesasVariaveis())

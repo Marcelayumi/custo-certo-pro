@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Settings, Percent, DollarSign, Home, Building2, Info, Pencil, ChevronDown, ChevronUp, CalendarIcon, X, CreditCard, Banknote, Smartphone, Wallet } from 'lucide-react';
-import { useCustosFixos, useCustosVariaveis, useConfiguracoes } from '@/hooks/useCustos';
+import { useCustosFixos, useDespesasVariaveis } from '@/hooks/useCustos';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,6 +19,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { format, isWithinInterval, startOfDay, endOfDay, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
+import { custoFixoRateadoPorUnidade, totalCustosFixosEfetivo as calcTotalCustosFixosEfetivo } from '@/lib/precificacao/custoUnitarioComercial';
+import { atualizarConfiguracaoNegocioSerializado } from '@/lib/custos/atualizarConfiguracaoNegocio';
+import {
+  AjudaRateioCustosFixosCollapsible,
+  AvisoVolumeMensalBaixo,
+  FormulaCustoFixoPorUnidade,
+  TooltipVolumeUnidadesComerciais,
+} from '@/components/custos/CustoFixoRateioUx';
 import {
   Dialog,
   DialogContent,
@@ -25,6 +34,11 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,6 +49,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+
+const badgeSemantico = {
+  neutral: 'bg-neutral-surface text-neutral-surface-foreground border-neutral-surface-foreground/30',
+  attention: 'bg-attention-surface text-attention-surface-foreground border-attention-surface-foreground/30',
+  critical: 'bg-critical-surface text-critical-surface-foreground border-critical-surface-foreground/30',
+} as const;
+
+const MEDALHAS = ['🥇', '🥈', '🥉'] as const;
 
 function useDebounce<T>(value: T, delay: number): T {
   const [debouncedValue, setDebouncedValue] = useState<T>(value);
@@ -53,19 +75,30 @@ const SUGESTOES_PERCENTUAL: Record<string, { min: number; max: number; padrao: n
 };
 
 export default function Custos() {
+  const queryClient = useQueryClient();
   const { custosFixos, totalCustosFixos, isLoading: loadingFixos, atualizar: atualizarFixo, adicionar: adicionarFixo, remover: removerFixo } = useCustosFixos();
-  const { custosVariaveis, isLoading: loadingVariaveis, atualizar: atualizarVariavel, adicionar: adicionarVariavel, remover: removerVariavel } = useCustosVariaveis();
-  const { vendasMensais, atualizar: atualizarConfig, isLoading: loadingConfig } = useConfiguracoes();
-  const { trabalhaEmCasa, tipoLocal, atualizar: atualizarConfigNegocio } = useConfiguracoesNegocio();
+  const { custosVariaveis, isLoading: loadingVariaveis, atualizar: atualizarVariavel, adicionar: adicionarVariavel, remover: removerVariavel } = useDespesasVariaveis();
+  const {
+    trabalhaEmCasa,
+    tipoLocal,
+    volumeMensalEstimado,
+    atualizar: atualizarConfigNegocio,
+    isLoading: loadingConfig,
+    isConfigLoaded,
+    configError,
+  } = useConfiguracoesNegocio();
 
   const [dialogFixoAberto, setDialogFixoAberto] = useState(false);
   const [dialogVariavelAberto, setDialogVariavelAberto] = useState(false);
-  const [novoVariavelPagamento, setNovoVariavelPagamento] = useState<string>('dinheiro');
   const [novoVariavelValor, setNovoVariavelValor] = useState<number>(0);
   const [novoVariavelData, setNovoVariavelData] = useState<Date>(new Date());
-  const [fixosAbertos, setFixosAbertos] = useState(false);
+  const [fixosAbertos, setFixosAbertos] = useState(true);
   const [variaveisAbertos, setVariaveisAbertos] = useState(false);
+  const [filtroPeriodoAberto, setFiltroPeriodoAberto] = useState(false);
   const [novoFixoNome, setNovoFixoNome] = useState('');
+  const [novoFixoValor, setNovoFixoValor] = useState<number>(0);
+  const [novoFixoCompartilhado, setNovoFixoCompartilhado] = useState(false);
+  const [novoFixoPercentual, setNovoFixoPercentual] = useState(100);
   const [novoVariavelNome, setNovoVariavelNome] = useState('');
   const [filtroDataInicio, setFiltroDataInicio] = useState<Date | undefined>(undefined);
   const [filtroDataFim, setFiltroDataFim] = useState<Date | undefined>(undefined);
@@ -131,8 +164,44 @@ export default function Custos() {
     return { total, porPagamento, quantidade: items.length };
   }, [custosVariaveisDoMes]);
   
-  const [vendasInput, setVendasInput] = useState(vendasMensais);
-  const debouncedVendas = useDebounce(vendasInput, 800);
+  const [vendasTexto, setVendasTexto] = useState('');
+  const [volumeEditado, setVolumeEditado] = useState(false);
+  const ultimoVolumeSalvo = useRef<number | null>(null);
+  const [volumeSalvoStatus, setVolumeSalvoStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+
+  const volumeMensalAtual = useMemo(() => {
+    const parsed = parseInt(vendasTexto.replace(/\D/g, ''), 10);
+    if (Number.isFinite(parsed) && parsed >= 1) return parsed;
+    if (isConfigLoaded) return volumeMensalEstimado;
+    return 100;
+  }, [vendasTexto, isConfigLoaded, volumeMensalEstimado]);
+
+  const salvarVolumeMensal = useCallback(
+    async (valor: number) => {
+      const normalizado = Math.max(1, Math.floor(Number(valor) || 1));
+      if (normalizado === ultimoVolumeSalvo.current) {
+        setVolumeEditado(false);
+        return;
+      }
+
+      setVolumeSalvoStatus('saving');
+      try {
+        await atualizarConfiguracaoNegocioSerializado(queryClient, {
+          volumeVendasMensalEstimado: normalizado,
+        });
+        ultimoVolumeSalvo.current = normalizado;
+        setVendasTexto(String(normalizado));
+        setVolumeEditado(false);
+        setVolumeSalvoStatus('saved');
+        window.setTimeout(() => {
+          setVolumeSalvoStatus((s) => (s === 'saved' ? 'idle' : s));
+        }, 2500);
+      } catch {
+        setVolumeSalvoStatus('error');
+      }
+    },
+    [queryClient],
+  );
 
   const limparFiltro = () => {
     setFiltroDataInicio(undefined);
@@ -140,38 +209,80 @@ export default function Custos() {
   };
 
   useEffect(() => {
-    setVendasInput(vendasMensais);
-  }, [vendasMensais]);
+    if (!isConfigLoaded || volumeEditado) return;
+    setVendasTexto(String(volumeMensalEstimado));
+    ultimoVolumeSalvo.current = volumeMensalEstimado;
+  }, [volumeMensalEstimado, isConfigLoaded, volumeEditado]);
 
   useEffect(() => {
-    if (debouncedVendas !== vendasMensais && debouncedVendas > 0) {
-      atualizarConfig({ chave: 'vendas_mensais', valor: debouncedVendas.toString() });
-    }
-  }, [debouncedVendas, vendasMensais, atualizarConfig]);
+    if (!volumeEditado) return;
+    const parsed = parseInt(vendasTexto.replace(/\D/g, ''), 10);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    if (parsed === ultimoVolumeSalvo.current) return;
 
-  const totalCustosFixosEfetivo = custosFixos
-    .filter(c => c.ativo)
-    .reduce((acc, c) => {
-      const valor = Number(c.valor);
-      const percentual = trabalhaEmCasa && (c as any).compartilhado ? Number((c as any).percentual_negocio || 100) / 100 : 1;
-      return acc + (valor * percentual);
-    }, 0);
+    const timer = window.setTimeout(() => {
+      void salvarVolumeMensal(parsed);
+    }, 800);
 
-  const custoFixoPorUnidade = vendasInput > 0 ? totalCustosFixosEfetivo / vendasInput : 0;
+    return () => window.clearTimeout(timer);
+  }, [vendasTexto, volumeEditado, salvarVolumeMensal]);
+
+  const totalCustosFixosEfetivo = calcTotalCustosFixosEfetivo(custosFixos, trabalhaEmCasa);
+
+  const custoFixoPorUnidade = custoFixoRateadoPorUnidade(custosFixos, volumeMensalAtual, trabalhaEmCasa);
+
+  const totalCustosVariaveisMes = useMemo(
+    () => custosVariaveisDoMes.reduce((acc, c) => acc + Number(c.valor), 0),
+    [custosVariaveisDoMes],
+  );
+
+  const maioresCustos = useMemo(() => {
+    const itens: { nome: string; valor: number }[] = [];
+
+    custosFixos
+      .filter((c) => c.ativo)
+      .forEach((c) => {
+        const valor = Number(c.valor);
+        const percentual =
+          trabalhaEmCasa && (c as any).compartilhado
+            ? Number((c as any).percentual_negocio || 100) / 100
+            : 1;
+        itens.push({ nome: c.nome, valor: valor * percentual });
+      });
+
+    custosVariaveisDoMes.forEach((c) => {
+      itens.push({ nome: c.nome, valor: Number(c.valor) });
+    });
+
+    return itens.sort((a, b) => b.valor - a.valor).slice(0, 3);
+  }, [custosFixos, custosVariaveisDoMes, trabalhaEmCasa]);
 
   const handleAdicionarFixo = () => {
     if (!novoFixoNome.trim()) return;
-    adicionarFixo({ nome: novoFixoNome, valor: 0 });
+    adicionarFixo({
+      nome: novoFixoNome,
+      valor: novoFixoValor,
+      compartilhado: trabalhaEmCasa && novoFixoCompartilhado,
+      percentual_negocio: novoFixoCompartilhado ? novoFixoPercentual : 100,
+    });
     setNovoFixoNome('');
+    setNovoFixoValor(0);
+    setNovoFixoCompartilhado(false);
+    setNovoFixoPercentual(100);
     setDialogFixoAberto(false);
   };
 
   const handleAdicionarVariavel = () => {
     if (!novoVariavelNome.trim()) return;
-    adicionarVariavel({ nome: novoVariavelNome, tipo: 'fixo', valor: novoVariavelValor, forma_pagamento: novoVariavelPagamento, data_lancamento: format(novoVariavelData, 'yyyy-MM-dd') } as any);
+    adicionarVariavel({
+      nome: novoVariavelNome,
+      tipo: 'fixo',
+      valor: novoVariavelValor,
+      forma_pagamento: 'dinheiro',
+      data_lancamento: format(novoVariavelData, 'yyyy-MM-dd'),
+    } as any);
     setNovoVariavelNome('');
     setNovoVariavelValor(0);
-    setNovoVariavelPagamento('dinheiro');
     setNovoVariavelData(new Date());
     setDialogVariavelAberto(false);
   };
@@ -235,8 +346,8 @@ export default function Custos() {
         </CardContent>
       </Card>
 
-      {/* Custo Fixo por Unidade — Destaque Educativo */}
-      <Card className="bg-primary/5 border-primary/20">
+      {/* Custo Fixo por Unidade */}
+      <Card className="border-neutral-surface-foreground/20 bg-neutral-surface/30">
         <CardHeader className="pb-2">
           <CardTitle className="text-lg flex items-center gap-2">
             <Settings size={20} />
@@ -244,46 +355,131 @@ export default function Custos() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Alert className="bg-muted/30 border-muted">
-            <Info className="h-4 w-4" />
-            <AlertDescription className="text-xs">
-              Aqui você vê quanto, em média, dos seus custos fixos cai em cada unidade vendida, usando a quantidade que você vende por mês como referência.
-            </AlertDescription>
-          </Alert>
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5">
+              <Label className="input-label mb-0">Média de unidades vendidas por mês</Label>
+              <TooltipVolumeUnidadesComerciais />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Informe o total aproximado de unidades comerciais vendidas durante um mês.
+            </p>
+            <ul className="text-xs text-muted-foreground list-none space-y-0.5 pl-0">
+              <li>• 2.000 brigadeiros</li>
+              <li>• 300 coxinhas</li>
+              <li>• 200 fatias de bolo</li>
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              Total informado: <strong>{volumeMensalAtual.toLocaleString('pt-BR')} unidades</strong>
+            </p>
+          </div>
+
+          <AvisoVolumeMensalBaixo volumeMensal={volumeMensalAtual} custoFixoPorUnidade={custoFixoPorUnidade} />
+
+          {configError && (
+            <Alert className={`${badgeSemantico.critical} border`}>
+              <Info className="h-4 w-4" />
+              <AlertDescription className="text-sm">
+                Não foi possível carregar a configuração do negócio. {configError}
+              </AlertDescription>
+            </Alert>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label className="input-label">Quantidade média vendida por mês</Label>
-              <div className="flex items-center gap-2">
-                <Input
-                  type="number"
-                  value={vendasInput}
-                  onChange={(e) => setVendasInput(Number(e.target.value))}
-                  className="bg-background max-w-[130px]"
-                  min={1}
-                />
-                <Button 
-                  size="sm"
-                  disabled={vendasInput === vendasMensais || vendasInput <= 0}
-                  onClick={() => atualizarConfig({ chave: 'vendas_mensais', valor: vendasInput.toString() })}
-                >
-                  Salvar
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Informe quantas unidades, em média, você vende por mês. Esse número é usado para dividir os custos fixos.
-              </p>
+              <Input
+                type="text"
+                inputMode="numeric"
+                value={vendasTexto}
+                disabled={loadingConfig}
+                onChange={(e) => {
+                  setVolumeEditado(true);
+                  setVolumeSalvoStatus('idle');
+                  setVendasTexto(e.target.value.replace(/\D/g, ''));
+                }}
+                onBlur={() => {
+                  if (!volumeEditado) return;
+                  const parsed = parseInt(vendasTexto, 10);
+                  if (!Number.isFinite(parsed) || parsed < 1) {
+                    const restaurar = ultimoVolumeSalvo.current ?? volumeMensalEstimado;
+                    setVendasTexto(String(restaurar));
+                    setVolumeEditado(false);
+                    return;
+                  }
+                  setVendasTexto(String(parsed));
+                  void salvarVolumeMensal(parsed);
+                }}
+                className="bg-background max-w-[160px]"
+                min={1}
+              />
+              {loadingConfig && (
+                <p className="text-xs text-muted-foreground">Carregando configuração…</p>
+              )}
+              {!loadingConfig && volumeSalvoStatus === 'saving' && (
+                <p className="text-xs text-muted-foreground">Salvando…</p>
+              )}
+              {!loadingConfig && volumeSalvoStatus === 'saved' && (
+                <p className="text-xs text-positive-surface-foreground">Salvo automaticamente</p>
+              )}
+              {!loadingConfig && volumeSalvoStatus === 'error' && (
+                <p className="text-xs text-critical-surface-foreground">
+                  Não foi possível salvar a média de unidades vendidas. Tente novamente.
+                </p>
+              )}
             </div>
-            <div className="p-4 bg-primary/10 rounded-lg">
-              <p className="text-xs text-muted-foreground">Custo Fixo por Unidade</p>
-              <p className="text-2xl font-bold text-primary">{formatarMoeda(custoFixoPorUnidade)}</p>
+            <div className={`p-4 rounded-lg border ${badgeSemantico.neutral}`}>
+              <p className="text-xs text-muted-foreground">Custo fixo por unidade</p>
+              <p className="text-2xl font-bold text-foreground">{formatarMoeda(custoFixoPorUnidade)}</p>
             </div>
-            <div className="p-4 bg-muted rounded-lg">
-              <p className="text-xs text-muted-foreground">Total Custos Fixos{trabalhaEmCasa ? ' (proporcional)' : ''}</p>
-              <p className="text-2xl font-bold">{formatarMoeda(totalCustosFixosEfetivo)}</p>
+            <div className={`p-4 rounded-lg border ${badgeSemantico.neutral}`}>
+              <p className="text-xs text-muted-foreground">Total custos fixos{trabalhaEmCasa ? ' (proporcional)' : ''}</p>
+              <p className="text-2xl font-bold text-foreground">{formatarMoeda(totalCustosFixosEfetivo)}</p>
             </div>
           </div>
+
+          <FormulaCustoFixoPorUnidade
+            totalCustosFixos={totalCustosFixosEfetivo}
+            volumeMensal={volumeMensalAtual}
+            custoFixoPorUnidade={custoFixoPorUnidade}
+          />
+
+          <AjudaRateioCustosFixosCollapsible />
         </CardContent>
       </Card>
+
+      {/* Resumo geral */}
+      <div className="rounded-lg border border-border/60 bg-muted/20 px-4 py-3">
+        <p className="text-sm font-medium text-foreground mb-2">Resumo dos custos</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-xs text-muted-foreground">Custos Fixos</p>
+            <p className="font-semibold text-foreground">{formatarMoeda(totalCustosFixosEfetivo)}</p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Custos Variáveis</p>
+            <p className="font-semibold text-foreground">{formatarMoeda(totalCustosVariaveisMes)}</p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Total</p>
+            <p className="font-semibold text-foreground">{formatarMoeda(totalCustosFixosEfetivo + totalCustosVariaveisMes)}</p>
+          </div>
+        </div>
+      </div>
+
+      {maioresCustos.length > 0 && (
+        <div className="rounded-lg border border-border/60 bg-muted/20 px-4 py-3">
+          <p className="text-sm font-medium text-foreground mb-2">Maiores custos do negócio</p>
+          <ul className="space-y-2">
+            {maioresCustos.map((item, index) => (
+              <li key={`${item.nome}-${index}`} className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-muted-foreground truncate">
+                  {MEDALHAS[index] ?? '•'} {formatarNomeExibicao(item.nome)}
+                </span>
+                <span className="font-medium text-foreground shrink-0">{formatarMoeda(item.valor)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Custos Fixos */}
@@ -291,7 +487,7 @@ export default function Custos() {
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-lg flex items-center gap-2">
-                <DollarSign size={20} className="text-destructive" />
+                <DollarSign size={20} className="text-muted-foreground" />
                 Custos Fixos (Mensais)
               </CardTitle>
               <CardDescription>Valores pagos independente das vendas</CardDescription>
@@ -303,7 +499,7 @@ export default function Custos() {
           </CardHeader>
           <CardContent className="space-y-3">
             {trabalhaEmCasa && (
-              <Alert className="bg-muted/30 mb-4">
+              <Alert className={`${badgeSemantico.attention} border mb-4`}>
                 <Info className="h-4 w-4" />
                 <AlertDescription className="text-xs">
                   Defina apenas a parte do custo usada no negócio. Esses valores são estimativas para gestão, não contabilidade.
@@ -346,15 +542,19 @@ export default function Custos() {
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-lg flex items-center gap-2">
-                <Percent size={20} className="text-warning" />
+                <Percent size={20} className="text-muted-foreground" />
                 Custos Variáveis
               </CardTitle>
               <CardDescription>
                 Gastos que sobem quando você produz ou vende mais, como compras de ingredientes e embalagens.
               </CardDescription>
-              <p className="text-sm font-semibold text-warning mt-1">
-                Total gasto no mês: {formatarMoeda(custosVariaveisDoMes.reduce((acc, c) => acc + Number(c.valor), 0))}
-              </p>
+              <div className={`mt-2 p-3 rounded-lg border ${badgeSemantico.neutral}`}>
+                <p className="text-xs text-muted-foreground">Total gasto neste mês</p>
+                <p className="text-xl font-bold text-foreground">{formatarMoeda(totalCustosVariaveisMes)}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {custosVariaveisDoMes.length} {custosVariaveisDoMes.length === 1 ? 'lançamento' : 'lançamentos'}
+                </p>
+              </div>
             </div>
             <Button variant="outline" size="sm" onClick={() => setDialogVariavelAberto(true)}>
               <Plus size={16} className="mr-2" />
@@ -383,19 +583,35 @@ export default function Custos() {
               )}
             </div>
 
-            <Alert className="bg-muted/30">
+            <Alert className={`${badgeSemantico.attention} border`}>
               <Info className="h-4 w-4" />
               <AlertDescription className="text-xs">
                 Aqui entram apenas compras e outros gastos que variam com a produção/venda. Taxas de venda (cartão, iFood) ficam na tela de Precificação.
               </AlertDescription>
             </Alert>
 
-            {/* Filtro por período */}
+            {/* Filtro por período — recolhido quando há poucos lançamentos */}
+            <Collapsible
+              open={filtroPeriodoAberto || custosVariaveisDoMes.length > 8}
+              onOpenChange={setFiltroPeriodoAberto}
+            >
+              {custosVariaveisDoMes.length <= 8 && (
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" size="sm" className="h-8 text-xs w-full justify-start px-0 text-muted-foreground hover:text-foreground">
+                    <CalendarIcon size={12} className="mr-1" />
+                    Filtrar por período
+                    <ChevronDown size={14} className="ml-auto" />
+                  </Button>
+                </CollapsibleTrigger>
+              )}
+              <CollapsibleContent className="space-y-3">
             <div className="p-3 rounded-lg border bg-muted/20 space-y-3">
-              <p className="text-xs text-muted-foreground flex items-center gap-1">
-                <CalendarIcon size={12} />
-                Use o período para filtrar os lançamentos dentro do mês selecionado e entender melhor um intervalo específico.
-              </p>
+              {custosVariaveisDoMes.length > 8 && (
+                <p className="text-xs text-muted-foreground flex items-center gap-1">
+                  <CalendarIcon size={12} />
+                  Filtre os lançamentos dentro do mês selecionado.
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <Popover>
                   <PopoverTrigger asChild>
@@ -452,13 +668,15 @@ export default function Custos() {
                       <p className="text-sm font-semibold">{formatarMoeda(resumoFiltro.porPagamento.dinheiro)}</p>
                     </div>
                   </div>
-                  <div className="p-2 rounded bg-primary/10 text-center">
+                  <div className="p-2 rounded border text-center bg-neutral-surface/40">
                     <p className="text-xs text-muted-foreground">Total no período</p>
-                    <p className="text-lg font-bold text-primary">{formatarMoeda(resumoFiltro.total)}</p>
+                    <p className="text-lg font-bold text-foreground">{formatarMoeda(resumoFiltro.total)}</p>
                   </div>
                 </div>
               )}
             </div>
+              </CollapsibleContent>
+            </Collapsible>
 
             {!variaveisAbertos ? (
               <Button variant="outline" onClick={() => setVariaveisAbertos(true)} className="w-full">
@@ -476,7 +694,6 @@ export default function Custos() {
                     key={custo.id}
                     custo={custo}
                     onUpdate={handleAtualizarVariavel}
-                    onUpdatePagamento={(forma) => atualizarVariavel({ id: custo.id, forma_pagamento: forma } as any)}
                     onUpdateData={(data) => atualizarVariavel({ id: custo.id, data_lancamento: data } as any)}
                     onRemove={() => setCustoVariavelExcluir(custo)}
                   />
@@ -500,31 +717,69 @@ export default function Custos() {
           <DialogHeader>
             <DialogTitle>Novo Custo Fixo</DialogTitle>
           </DialogHeader>
-          <div className="py-4">
-            <Label className="input-label">Nome do Custo</Label>
-            <Input
-              placeholder="Ex: Contador, Energia, Aluguel"
-              value={novoFixoNome}
-              onChange={(e) => setNovoFixoNome(e.target.value)}
-              className="bg-background"
-            />
+          <div className="space-y-4 py-2">
+            <div>
+              <Label className="input-label">Nome</Label>
+              <Input
+                placeholder="Ex: Contador, Energia, Aluguel"
+                value={novoFixoNome}
+                onChange={(e) => setNovoFixoNome(e.target.value)}
+                className="bg-background"
+              />
+            </div>
+            <div>
+              <Label className="input-label">Valor mensal</Label>
+              <InputMoeda value={novoFixoValor} onChange={setNovoFixoValor} className="bg-background" />
+            </div>
+            {trabalhaEmCasa && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    checked={novoFixoCompartilhado}
+                    onCheckedChange={(checked) => {
+                      setNovoFixoCompartilhado(checked);
+                      if (checked && novoFixoPercentual === 100) {
+                        setNovoFixoPercentual(50);
+                      }
+                    }}
+                  />
+                  <span className="text-sm">Uso compartilhado com a residência</span>
+                </div>
+                <p className="text-xs text-muted-foreground pl-10">
+                  Informe apenas a porcentagem realmente utilizada pelo negócio.
+                </p>
+                {novoFixoCompartilhado && (
+                  <div className="flex items-center gap-2 pl-10">
+                    <Input
+                      type="number"
+                      value={novoFixoPercentual}
+                      onChange={(e) => setNovoFixoPercentual(Number(e.target.value))}
+                      className="w-20 bg-background text-sm"
+                      min={1}
+                      max={100}
+                    />
+                    <span className="text-xs text-muted-foreground">% para o negócio</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogFixoAberto(false)}>Cancelar</Button>
-            <Button onClick={handleAdicionarFixo} disabled={!novoFixoNome.trim()}>Adicionar</Button>
+            <Button onClick={handleAdicionarFixo} disabled={!novoFixoNome.trim()}>Salvar</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Novo Custo Variável — Apenas compras */}
+      {/* Dialog Novo gasto variável */}
       <Dialog open={dialogVariavelAberto} onOpenChange={setDialogVariavelAberto}>
         <DialogContent className="sm:max-w-md bg-card">
           <DialogHeader>
-            <DialogTitle>Nova Compra / Custo Variável</DialogTitle>
+            <DialogTitle>Novo gasto variável</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div>
-              <Label className="input-label">Descrição da compra</Label>
+              <Label className="input-label">Descrição</Label>
               <Input
                 placeholder="Ex: Compra de farinha, Embalagens descartáveis"
                 value={novoVariavelNome}
@@ -545,28 +800,6 @@ export default function Custos() {
                   <Calendar mode="single" selected={novoVariavelData} onSelect={(d) => d && setNovoVariavelData(d)} initialFocus className="p-3 pointer-events-auto" locale={ptBR} />
                 </PopoverContent>
               </Popover>
-              <p className="text-[11px] text-muted-foreground mt-1">Informe a data em que a compra foi realizada para manter os relatórios corretos.</p>
-            </div>
-            <div>
-              <Label className="input-label">Forma de pagamento</Label>
-              <div className="grid grid-cols-2 gap-2 mt-1">
-                {[
-                  { value: 'credito', label: 'Crédito' },
-                  { value: 'debito', label: 'Débito' },
-                  { value: 'pix', label: 'PIX' },
-                  { value: 'dinheiro', label: 'Dinheiro' },
-                ].map(opt => (
-                  <Button
-                    key={opt.value}
-                    type="button"
-                    variant={novoVariavelPagamento === opt.value ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setNovoVariavelPagamento(opt.value)}
-                  >
-                    {opt.label}
-                  </Button>
-                ))}
-              </div>
             </div>
             <div>
               <Label className="input-label">Valor</Label>
@@ -676,8 +909,11 @@ function CustoFixoItem({ custo, trabalhaEmCasa, onToggle, onUpdate, onRemove, on
                 onUpdateCompartilhado(checked, checked ? defaultPercent : 100);
               }}
             />
-            <span className="text-xs text-muted-foreground">Compartilhado com a casa</span>
+            <span className="text-xs text-muted-foreground">Uso compartilhado com a residência</span>
           </div>
+          <p className="text-[11px] text-muted-foreground pl-10">
+            Informe apenas a porcentagem realmente utilizada pelo negócio.
+          </p>
           {isCompartilhado && (
             <div className="flex items-center gap-2">
               <Input
@@ -700,17 +936,9 @@ function CustoFixoItem({ custo, trabalhaEmCasa, onToggle, onUpdate, onRemove, on
   );
 }
 
-const FORMAS_PAGAMENTO = [
-  { value: 'credito', label: 'Crédito' },
-  { value: 'debito', label: 'Débito' },
-  { value: 'pix', label: 'PIX' },
-  { value: 'dinheiro', label: 'Dinheiro' },
-];
-
-function CustoVariavelItem({ custo, onUpdate, onUpdatePagamento, onUpdateData, onRemove }: {
+function CustoVariavelItem({ custo, onUpdate, onUpdateData, onRemove }: {
   custo: any;
   onUpdate: (id: string, valor: number) => void;
-  onUpdatePagamento: (forma: string) => void;
   onUpdateData: (data: string) => void;
   onRemove: () => void;
 }) {
@@ -728,25 +956,20 @@ function CustoVariavelItem({ custo, onUpdate, onUpdatePagamento, onUpdateData, o
     }
   }, [debouncedValor, custo.id, custo.valor, onUpdate]);
 
-  const formaPagamento = custo.forma_pagamento || 'dinheiro';
-
   return (
     <div className="p-3 bg-muted/30 rounded-lg space-y-2">
       <div className="flex items-center gap-3">
         <div className="flex-1">
           <span className="text-sm font-medium">{custo.nome}</span>
-          <div className="mt-0.5 space-x-1">
-            {custo.data_lancamento && (
-              <span className="text-[10px] text-muted-foreground">
-                {format(parseISO(custo.data_lancamento), "dd/MM/yyyy")}
-              </span>
-            )}
-            <span className="text-[10px] text-muted-foreground">
-              • {FORMAS_PAGAMENTO.find(f => f.value === formaPagamento)?.label || 'Dinheiro'}
-            </span>
-          </div>
+          {custo.data_lancamento && (
+            <p className="text-[10px] text-muted-foreground mt-0.5">
+              {format(parseISO(custo.data_lancamento), "dd/MM/yyyy")}
+            </p>
+          )}
         </div>
-        <span className="text-sm font-semibold whitespace-nowrap">{formatarMoeda(Number(custo.valor))}</span>
+        <span className={`text-sm font-semibold whitespace-nowrap px-2 py-0.5 rounded border ${badgeSemantico.neutral}`}>
+          {formatarMoeda(Number(custo.valor))}
+        </span>
         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditando(!editando)}>
           {editando ? <ChevronUp size={16} /> : <Pencil size={16} />}
         </Button>
@@ -759,23 +982,6 @@ function CustoVariavelItem({ custo, onUpdate, onUpdatePagamento, onUpdateData, o
           <div>
             <span className="text-xs text-muted-foreground">Valor:</span>
             <InputMoeda value={valor} onChange={setValor} className="w-40 bg-background mt-1" />
-          </div>
-          <div>
-            <span className="text-xs text-muted-foreground">Forma de pagamento:</span>
-            <div className="flex items-center gap-2 mt-1">
-              {FORMAS_PAGAMENTO.map(opt => (
-                <Button
-                  key={opt.value}
-                  type="button"
-                  variant={formaPagamento === opt.value ? 'default' : 'outline'}
-                  size="sm"
-                  className="h-6 text-[10px] px-2"
-                  onClick={() => onUpdatePagamento(opt.value)}
-                >
-                  {opt.label}
-                </Button>
-              ))}
-            </div>
           </div>
           <div>
             <span className="text-xs text-muted-foreground">Data da compra:</span>

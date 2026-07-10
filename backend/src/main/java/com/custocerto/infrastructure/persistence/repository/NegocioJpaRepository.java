@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface NegocioJpaRepository extends JpaRepository<NegocioEntity, UUID> {
 
     Optional<NegocioEntity> findByOwnerSubjectAndExcluidoEmIsNull(String ownerSubject);
+
+    Optional<NegocioEntity> findByIdAndExcluidoEmIsNull(UUID id);
 }

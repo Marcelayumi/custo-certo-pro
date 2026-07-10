@@ -18,3 +18,30 @@ export {
   deleteInsumo,
 } from './insumoService';
 export { fetchFichasTecnicasResumo } from './fichaTecnicaService';
+export {
+  fetchCustosFixos,
+  fetchCustoFixoById,
+  createCustoFixo,
+  updateCustoFixo,
+  deleteCustoFixo,
+} from './custoFixoService';
+export {
+  fetchDespesasVariaveis,
+  fetchDespesasVariaveisPorMes,
+  fetchDespesasVariaveisPorPeriodo,
+  fetchDespesaVariavelById,
+  createDespesaVariavel,
+  updateDespesaVariavel,
+  deleteDespesaVariavel,
+} from './despesaVariavelService';
+export {
+  fetchConfiguracaoNegocio,
+  updateConfiguracaoNegocio,
+} from './configuracaoNegocioService';
+export {
+  fetchFaturamentoMes,
+  fetchFaturamentoDia,
+  upsertFaturamentoDia,
+  deleteFaturamentoDia,
+} from './faturamentoService';
+export { fetchDemonstrativoMensal } from './relatorioService';

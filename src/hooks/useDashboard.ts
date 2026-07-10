@@ -15,7 +15,7 @@ export interface UseDashboardResult {
   error: Error | null;
   /** Mensagem pronta para UI */
   errorMessage: string | null;
-  /** true quando a API falhou após retry — KPIs usam cálculo local (Supabase) */
+  /** true quando a API falhou após retry — KPIs usam cálculo local */
   isOffline: boolean;
   /** Origem dos KPIs financeiros do dashboard */
   dataSource: DashboardDataSource;
@@ -42,27 +42,35 @@ export function useDashboard(mes: string): UseDashboardResult {
       setData(d);
       setError(null);
       logApi('dashboard', 'OK — usando dados do backend Java', { mes: d.mes });
-    } catch (first) {
-      logApiError('dashboard', first);
-      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
-      try {
-        const d = await attempt();
-        setData(d);
-        setError(null);
-        logApi('dashboard', 'OK após retry', { mes: d.mes });
-      } catch (second) {
-        setData(null);
-        const err = second instanceof Error ? second : new Error(String(second));
-        setError(err);
-        logApiError('dashboard-retry', err);
-        if (err instanceof ApiHttpError) {
-          logApi('dashboard', 'Detalhes', {
-            status: err.status,
-            cors: err.isCorsError,
-            network: err.isNetworkError,
-            url: err.url,
-          });
+    } catch (firstErr) {
+      logApiError('dashboard', firstErr);
+      let err: Error =
+        firstErr instanceof Error ? firstErr : new Error(String(firstErr));
+      const skipRetry =
+        err instanceof ApiHttpError &&
+        (err.isNetworkError || err.isTimeout || err.status === 0);
+      if (!skipRetry) {
+        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+        try {
+          const d = await attempt();
+          setData(d);
+          setError(null);
+          logApi('dashboard', 'OK após retry', { mes: d.mes });
+          return;
+        } catch (secondErr) {
+          err = secondErr instanceof Error ? secondErr : new Error(String(secondErr));
         }
+      }
+      setData(null);
+      setError(err);
+      if (err instanceof ApiHttpError) {
+        logApi('dashboard', 'Detalhes', {
+          status: err.status,
+          cors: err.isCorsError,
+          network: err.isNetworkError,
+          timeout: err.isTimeout,
+          url: err.url,
+        });
       }
     } finally {
       setIsLoading(false);

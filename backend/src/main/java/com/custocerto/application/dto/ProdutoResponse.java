@@ -2,6 +2,7 @@ package com.custocerto.application.dto;
 
 import com.custocerto.domain.model.CategoriaProduto;
 import com.custocerto.domain.model.TipoProduto;
+import com.custocerto.domain.model.UnidadeMedida;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -18,6 +19,7 @@ public record ProdutoResponse(
         BigDecimal custoCompra,
         BigDecimal margemLucro,
         BigDecimal rendimento,
+        UnidadeMedida unidadeRendimento,
         int tempoProducaoMinutos,
         CategoriaProduto categoria,
         boolean ativo,

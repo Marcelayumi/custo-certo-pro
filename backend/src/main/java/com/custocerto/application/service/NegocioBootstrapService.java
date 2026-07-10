@@ -9,13 +9,17 @@ import com.custocerto.infrastructure.persistence.repository.ConfiguracaoNegocioJ
 import com.custocerto.infrastructure.persistence.repository.NegocioJpaRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class NegocioBootstrapService {
+
+    private static final ConcurrentHashMap<String, Object> LOCKS = new ConcurrentHashMap<>();
 
     private final MvpTenantProperties mvpTenantProperties;
     private final NegocioJpaRepository negocioJpaRepository;
@@ -31,40 +35,63 @@ public class NegocioBootstrapService {
         this.configuracaoNegocioJpaRepository = configuracaoNegocioJpaRepository;
     }
 
+    /**
+     * Garante um {@link NegocioEntity} para o {@code sub} do JWT Supabase.
+     * Cria negócio + configuração padrão na primeira vez.
+     */
     @Transactional
-    public NegocioBootstrapResponse bootstrapMvpNegocio() {
-        OffsetDateTime now = OffsetDateTime.now();
-        var existente = negocioJpaRepository.findByOwnerSubjectAndExcluidoEmIsNull(mvpTenantProperties.ownerSubject());
-
-        if (existente.isPresent()) {
-            NegocioEntity negocio = existente.get();
-            garantirConfiguracao(negocio, now);
-            return new NegocioBootstrapResponse(
-                    negocio.getId(),
-                    negocio.getNome(),
-                    negocio.getOwnerSubject(),
-                    false,
-                    "Negócio MVP já existia; configuração garantida."
-            );
+    public NegocioBootstrapResult findOrCreateForOwnerSubject(String ownerSubject) {
+        if (!StringUtils.hasText(ownerSubject)) {
+            throw new IllegalArgumentException("ownerSubject é obrigatório");
         }
 
-        NegocioEntity negocio = new NegocioEntity();
-        negocio.setId(UUID.randomUUID());
-        negocio.setNome(mvpTenantProperties.negocioNome());
-        negocio.setOwnerSubject(mvpTenantProperties.ownerSubject());
-        negocio.setAtivo(true);
-        negocio.setCriadoEm(now);
-        negocio.setAtualizadoEm(now);
-        negocioJpaRepository.save(negocio);
+        var existente = negocioJpaRepository.findByOwnerSubjectAndExcluidoEmIsNull(ownerSubject);
+        if (existente.isPresent()) {
+            NegocioEntity negocio = existente.get();
+            garantirConfiguracao(negocio, OffsetDateTime.now());
+            return new NegocioBootstrapResult(negocio, false);
+        }
 
-        criarConfiguracaoPadrao(negocio, now);
+        Object lock = LOCKS.computeIfAbsent(ownerSubject, key -> new Object());
+        synchronized (lock) {
+            try {
+                var recheck = negocioJpaRepository.findByOwnerSubjectAndExcluidoEmIsNull(ownerSubject);
+                if (recheck.isPresent()) {
+                    NegocioEntity negocio = recheck.get();
+                    garantirConfiguracao(negocio, OffsetDateTime.now());
+                    return new NegocioBootstrapResult(negocio, false);
+                }
 
+                OffsetDateTime now = OffsetDateTime.now();
+                NegocioEntity negocio = new NegocioEntity();
+                negocio.setId(UUID.randomUUID());
+                negocio.setNome(mvpTenantProperties.negocioNome());
+                negocio.setOwnerSubject(ownerSubject);
+                negocio.setAtivo(true);
+                negocio.setCriadoEm(now);
+                negocio.setAtualizadoEm(now);
+                negocioJpaRepository.save(negocio);
+
+                criarConfiguracaoPadrao(negocio, now);
+                return new NegocioBootstrapResult(negocio, true);
+            } finally {
+                LOCKS.remove(ownerSubject, lock);
+            }
+        }
+    }
+
+    @Transactional
+    public NegocioBootstrapResponse bootstrapForOwnerSubject(String ownerSubject) {
+        NegocioBootstrapResult result = findOrCreateForOwnerSubject(ownerSubject);
+        NegocioEntity negocio = result.negocio();
         return new NegocioBootstrapResponse(
                 negocio.getId(),
                 negocio.getNome(),
                 negocio.getOwnerSubject(),
-                true,
-                "Negócio MVP e configuração inicial criados."
+                result.criado(),
+                result.criado()
+                        ? "Negócio e configuração inicial criados para o usuário autenticado."
+                        : "Negócio do usuário autenticado já existia; configuração garantida."
         );
     }
 

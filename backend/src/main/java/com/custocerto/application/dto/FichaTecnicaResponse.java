@@ -1,6 +1,8 @@
 package com.custocerto.application.dto;
 
 import com.custocerto.domain.model.TipoInsumo;
+import com.custocerto.domain.model.TipoItemComposicao;
+import com.custocerto.domain.model.UnidadeMedida;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -16,9 +18,12 @@ public record FichaTecnicaResponse(
         OffsetDateTime atualizadoEm
 ) {
     public record Item(
+            TipoItemComposicao tipoItem,
             UUID insumoId,
-            String insumoNome,
+            UUID preparoProdutoId,
+            String nome,
             TipoInsumo tipoInsumo,
+            UnidadeMedida unidadeMedida,
             BigDecimal quantidade,
             BigDecimal custoLinha,
             int ordem

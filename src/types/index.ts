@@ -1,5 +1,6 @@
 export type UnidadeBase = 'g' | 'ml' | 'unidade';
-export type TipoProduto = 'unitario' | 'receita' | 'revenda';
+export type TipoProduto = 'unitario' | 'receita' | 'revenda' | 'preparo';
+export type UnidadeRendimento = 'g' | 'ml' | 'unidade';
 export type TipoCustoVariavel = 'percentual' | 'fixo';
 export type CategoriaProduto = 'doce' | 'salgado' | null;
 
@@ -48,6 +49,7 @@ export interface Produto {
   preco_venda: number;
   custo_compra: number | null;
   rendimento: number;
+  unidade_rendimento?: UnidadeRendimento | null;
   tempo_producao: number;
   categoria: CategoriaProduto;
   created_at: string;

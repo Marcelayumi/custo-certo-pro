@@ -1,48 +1,53 @@
 import { useQuery } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
-import { startOfMonth } from 'date-fns';
+import { format, startOfMonth, subMonths } from 'date-fns';
+import { apiQueryRetry } from '@/hooks/apiQueryRetry';
+import { fetchDespesasVariaveis } from '@/services/api/despesaVariavelService';
+import { fetchFaturamentoMes } from '@/services/api/faturamentoService';
 
 /**
- * Retorna a lista de meses que possuem pelo menos um lançamento
- * (faturamento diário ou custo variável), ordenados do mais recente ao mais antigo.
- * Usado para montar o seletor de meses na seção Relatórios.
+ * Retorna meses com pelo menos um lançamento (faturamento ou despesa variável).
+ * Usado pelo seletor de meses em Relatórios.
  */
 export function useMesesComDados() {
   const { data: meses = [], isLoading } = useQuery({
     queryKey: ['meses-com-dados'],
     queryFn: async () => {
-      const [fatRes, varRes] = await Promise.all([
-        supabase.from('faturamento_diario').select('data').not('data', 'is', null),
-        supabase.from('custos_variaveis').select('data_lancamento').not('data_lancamento', 'is', null),
+      const mesesSet = new Set<string>();
+      const hoje = new Date();
+
+      const mesesParaConsultar = Array.from({ length: 24 }, (_, i) =>
+        format(subMonths(hoje, i), 'yyyy-MM')
+      );
+
+      const [faturamentosPorMes, despesas] = await Promise.all([
+        Promise.all(mesesParaConsultar.map((mes) => fetchFaturamentoMes(mes).catch(() => null))),
+        fetchDespesasVariaveis().catch(() => []),
       ]);
 
-      if (fatRes.error) throw fatRes.error;
-      if (varRes.error) throw varRes.error;
-
-      const mesesSet = new Set<string>();
-
-      (fatRes.data || []).forEach((r: { data: string }) => {
-        if (r.data) {
-          const parts = r.data.split('T')[0].split('-').map(Number);
-          const [y, m] = parts;
-          if (y && m) mesesSet.add(`${y}-${String(m).padStart(2, '0')}`);
+      faturamentosPorMes.forEach((res) => {
+        if (res && res.dias.length > 0) {
+          mesesSet.add(res.mes);
         }
       });
 
-      (varRes.data || []).forEach((r: { data_lancamento: string }) => {
-        if (r.data_lancamento) {
-          const parts = r.data_lancamento.split('T')[0].split('-').map(Number);
-          const [y, m] = parts;
-          if (y && m) mesesSet.add(`${y}-${String(m).padStart(2, '0')}`);
+      despesas.forEach((d) => {
+        if (d.dataCompetencia) {
+          const parts = d.dataCompetencia.split('-');
+          if (parts.length >= 2) {
+            mesesSet.add(`${parts[0]}-${parts[1]}`);
+          }
         }
       });
 
-      const mesesOrdenados = Array.from(mesesSet).sort().reverse();
-      return mesesOrdenados.map(ym => {
-        const [y, m] = ym.split('-').map(Number);
-        return startOfMonth(new Date(y, m - 1, 1));
-      });
+      return Array.from(mesesSet)
+        .sort()
+        .reverse()
+        .map((ym) => {
+          const [y, m] = ym.split('-').map(Number);
+          return startOfMonth(new Date(y, m - 1, 1));
+        });
     },
+    retry: apiQueryRetry,
   });
 
   return { meses, isLoading };

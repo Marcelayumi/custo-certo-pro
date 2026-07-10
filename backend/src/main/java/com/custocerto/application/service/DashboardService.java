@@ -172,6 +172,9 @@ public class DashboardService {
             Counter ignoradosSemFicha,
             Counter ignoradosRevendaSemCusto
     ) {
+        if (p.getTipo() == TipoProdutoBanco.PREPARO) {
+            return false;
+        }
         if (p.getTipo() == TipoProdutoBanco.REVENDA) {
             BigDecimal cc = p.getCustoCompra();
             if (cc == null || cc.compareTo(BigDecimal.ZERO) <= 0) {

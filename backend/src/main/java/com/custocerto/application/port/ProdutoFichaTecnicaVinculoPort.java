@@ -8,4 +8,6 @@ import java.util.UUID;
 public interface ProdutoFichaTecnicaVinculoPort {
 
     boolean produtoPossuiFichaTecnica(UUID produtoId, UUID negocioId);
+
+    boolean preparoReferenciadoEmFichaTecnica(UUID preparoProdutoId, UUID negocioId);
 }

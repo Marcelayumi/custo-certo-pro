@@ -1,5 +1,5 @@
 /** Resposta de GET /api/v1/dashboard (alinhada ao backend Java). */
-export type TipoProdutoApi = 'PRODUCAO' | 'REVENDA';
+export type TipoProdutoApi = 'PRODUCAO' | 'REVENDA' | 'PREPARO';
 
 export interface DashboardProdutoResumo {
   id: string;

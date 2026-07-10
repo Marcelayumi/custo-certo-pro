@@ -42,26 +42,14 @@ export function gerarId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substr(2);
 }
 
+import { formatarNomeProprioExibicao } from '@/lib/formatarNomeProprio';
+
 /**
- * Formata nome para exibição: trim + primeira letra maiúscula de cada palavra.
- * Não altera o dado salvo; use apenas na interface para exibir de forma consistente.
- * Ex.: "acai" → "Acai", "AMENDOIM" → "Amendoim"
+ * Formata nome para exibição na interface (produtos, ingredientes, custos, etc.).
+ * Não altera o dado salvo; use apenas na camada de apresentação.
  */
 export function formatarNomeExibicao(nome: string): string {
-  if (!nome || typeof nome !== 'string') return '';
-  const trimmed = nome.trim().replace(/\s+/g, ' ');
-  if (!trimmed) return '';
-  return trimmed
-    .split(' ')
-    .map((parte) => {
-      if (!parte) return parte;
-      if (parte.startsWith('(')) {
-        const dentro = parte.slice(1);
-        return dentro ? '(' + dentro.charAt(0).toUpperCase() + dentro.slice(1).toLowerCase() : parte;
-      }
-      return parte.charAt(0).toUpperCase() + parte.slice(1).toLowerCase();
-    })
-    .join(' ');
+  return formatarNomeProprioExibicao(nome);
 }
 
 export function calcularCustoUnitario(custoEmbalagem: number, quantidadeEmbalagem: number): number {
@@ -96,6 +84,7 @@ export function getTipoProdutoLabel(tipo: string): string {
     unitario: 'Produzido unitário',
     receita: 'Produzido por receita',
     revenda: 'Comprado para revenda',
+    preparo: 'Insumo Produzido',
   };
   return labels[tipo] || tipo;
 }

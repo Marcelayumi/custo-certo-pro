@@ -4,7 +4,6 @@ import {
   useInsumos,
   isEmbalagemInsumo,
   nomeFormularioInsumo,
-  isInsumosApiMode,
 } from '@/hooks/useInsumos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +13,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InputMoeda } from '@/components/ui/InputMoeda';
 import { formatarMoeda, formatarCustoUnitario, getUnidadeLabel, getUnidadeAbreviada, formatarNomeExibicao } from '@/lib/formatters';
-import type { Ingrediente, UnidadeBase } from '@/types';
+import {
+  formularioCompraValido,
+  formatarQuantidadeEmbalagem,
+  montarPayloadQuantidadeCompra,
+  quantidadeParaFormulario,
+  UNIDADES_COMPRA_INGREDIENTE,
+  type UnidadeCompra,
+} from '@/lib/insumos/compraInsumo';
+import type { Ingrediente } from '@/types';
 import {
   Dialog,
   DialogContent,
@@ -37,29 +44,28 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
-const unidades: { valor: UnidadeBase; label: string }[] = [
-  { valor: 'g', label: 'Grama (g)' },
-  { valor: 'ml', label: 'Mililitro (ml)' },
-  { valor: 'unidade', label: 'Unidade' },
-];
-
 type CategoriaIngrediente = 'ingrediente' | 'embalagem';
 
 interface FormIngrediente {
   nome: string;
-  unidade_base: UnidadeBase;
   custo_embalagem: number;
   quantidade_embalagem: number;
+  unidade_compra: UnidadeCompra;
   categoria: CategoriaIngrediente;
 }
 
 const formInicial: FormIngrediente = {
   nome: '',
-  unidade_base: 'g',
   custo_embalagem: 0,
   quantidade_embalagem: 0,
+  unidade_compra: 'g',
   categoria: 'ingrediente',
 };
+
+function parseNumeroInput(valor: string): number {
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? numero : 0;
+}
 
 export default function Ingredientes() {
   const {
@@ -70,12 +76,10 @@ export default function Ingredientes() {
     remover,
     adicionando,
     atualizando,
-    dataSource: insumosDataSource,
     isOffline: insumosOffline,
     errorMessage: insumosErrorMessage,
     refetch: refetchInsumos,
   } = useInsumos();
-  const apiMode = isInsumosApiMode();
   const [dialogAberto, setDialogAberto] = useState(false);
   const [ingredienteEditando, setIngredienteEditando] = useState<Ingrediente | null>(null);
   const [ingredienteExcluir, setIngredienteExcluir] = useState<Ingrediente | null>(null);
@@ -98,31 +102,45 @@ export default function Ingredientes() {
 
   const abrirDialogNovo = (categoria: CategoriaIngrediente = 'ingrediente') => {
     setIngredienteEditando(null);
-    setForm({ ...formInicial, categoria, unidade_base: categoria === 'embalagem' ? 'unidade' : 'g' });
+    setForm({
+      ...formInicial,
+      categoria,
+      unidade_compra: categoria === 'embalagem' ? 'unidade' : 'g',
+    });
     setDialogAberto(true);
   };
 
   const abrirDialogEditar = (ingrediente: Ingrediente) => {
     setIngredienteEditando(ingrediente);
     const isEmbalagem = isEmbalagemInsumo(ingrediente);
+    const quantidadeForm = quantidadeParaFormulario(
+      Number(ingrediente.quantidade_embalagem),
+      ingrediente.unidade_base,
+    );
     setForm({
       nome: nomeFormularioInsumo(ingrediente.nome),
-      unidade_base: ingrediente.unidade_base,
       custo_embalagem: Number(ingrediente.custo_embalagem),
-      quantidade_embalagem: Number(ingrediente.quantidade_embalagem),
+      quantidade_embalagem: quantidadeForm.quantidadeEmbalagem,
+      unidade_compra: quantidadeForm.unidadeCompra,
       categoria: isEmbalagem ? 'embalagem' : 'ingrediente',
     });
     setDialogAberto(true);
   };
 
   const salvar = () => {
-    if (!form.nome.trim() || form.quantidade_embalagem <= 0) return;
+    if (!form.nome.trim() || !formularioCompraValido(form.quantidade_embalagem)) return;
+
+    const { quantidade_embalagem, unidade_base } = montarPayloadQuantidadeCompra({
+      quantidadeEmbalagem: form.quantidade_embalagem,
+      unidadeCompra: form.unidade_compra,
+      categoria: form.categoria,
+    });
 
     const payload = {
       nome: form.nome.trim(),
-      unidade_base: form.unidade_base,
+      unidade_base,
       custo_embalagem: form.custo_embalagem,
-      quantidade_embalagem: form.quantidade_embalagem,
+      quantidade_embalagem,
       categoria: form.categoria,
     };
 
@@ -130,7 +148,7 @@ export default function Ingredientes() {
       atualizar({
         id: ingredienteEditando.id,
         ...payload,
-        ...(apiMode && 'version' in ingredienteEditando
+        ...( 'version' in ingredienteEditando
           ? {
               version: (ingredienteEditando as { version?: number | null }).version,
               ativo: (ingredienteEditando as { ativo?: boolean }).ativo ?? true,
@@ -151,14 +169,26 @@ export default function Ingredientes() {
     }
   };
 
-  const custoUnitarioPreview = form.quantidade_embalagem > 0 
-    ? form.custo_embalagem / form.quantidade_embalagem 
-    : 0;
+  const payloadQuantidade = useMemo(
+    () =>
+      montarPayloadQuantidadeCompra({
+        quantidadeEmbalagem: form.quantidade_embalagem,
+        unidadeCompra: form.unidade_compra,
+        categoria: form.categoria,
+      }),
+    [form.quantidade_embalagem, form.unidade_compra, form.categoria],
+  );
+
+  const custoUnitarioPreview =
+    payloadQuantidade.quantidade_embalagem > 0
+      ? form.custo_embalagem / payloadQuantidade.quantidade_embalagem
+      : 0;
+
+  const formularioValido = form.nome.trim() && formularioCompraValido(form.quantidade_embalagem);
 
   const nomeExibicao = (ing: Ingrediente) => {
     if (!ing.nome?.trim()) return '';
-    const prefix = isEmbalagemInsumo(ing) && !apiMode ? '[EMB] ' : '';
-    return prefix + formatarNomeExibicao(nomeFormularioInsumo(ing.nome));
+    return formatarNomeExibicao(nomeFormularioInsumo(ing.nome));
   };
 
   const renderCard = (ingrediente: Ingrediente) => {
@@ -205,17 +235,20 @@ export default function Ingredientes() {
                 <span className="font-semibold text-primary">{formatarCustoUnitario(Number(ingrediente.custo_unitario))}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Unidade base</span>
+                <span className="text-muted-foreground">Unidade nas receitas</span>
                 <span className="font-medium">{getUnidadeLabel(ingrediente.unidade_base)}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Custo da embalagem/pacote</span>
+                <span className="text-muted-foreground">Valor informado na compra</span>
                 <span className="font-medium">{formatarMoeda(Number(ingrediente.custo_embalagem))}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Quantidade por embalagem</span>
+                <span className="text-muted-foreground">Quantidade da embalagem</span>
                 <span className="font-medium">
-                  {ingrediente.quantidade_embalagem} {getUnidadeAbreviada(ingrediente.unidade_base)}
+                  {formatarQuantidadeEmbalagem(
+                    Number(ingrediente.quantidade_embalagem),
+                    ingrediente.unidade_base,
+                  )}
                 </span>
               </div>
             </div>
@@ -244,19 +277,7 @@ export default function Ingredientes() {
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
           <h1 className="page-header mb-0">Ingredientes e Embalagens</h1>
-          {insumosDataSource === 'api' && (
-            <Badge variant="outline" className="w-fit border-success/40 text-success">
-              Catálogo: API Java
-            </Badge>
-          )}
-          {insumosDataSource === 'supabase' && (
-            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
-              Catálogo: Supabase
-            </Badge>
-          )}
-        </div>
       </div>
 
       {insumosOffline && insumosErrorMessage && (
@@ -377,61 +398,91 @@ export default function Ingredientes() {
             <DialogDescription>
               {form.categoria === 'embalagem' 
                 ? 'Cadastre embalagens e descartáveis usados nos produtos.' 
-                : 'Preencha os dados do ingrediente.'}
+                : 'Preencha os dados do ingrediente conforme a compra.'}
             </DialogDescription>
+            <p className="text-xs text-muted-foreground pt-1">
+              {form.categoria === 'embalagem'
+                ? 'Cadastre o valor e a quantidade por embalagem para calcular o custo por unidade.'
+                : 'Preencha os dados conforme aparecem na embalagem do produto.'}
+            </p>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div>
               <Label className="input-label">Nome</Label>
               <Input
-                placeholder={form.categoria === 'embalagem' ? 'Ex: Copo 300ml, Sacola kraft' : 'Ex: Farinha de trigo'}
+                placeholder={
+                  form.categoria === 'embalagem'
+                    ? 'Ex.: Copo 300 ml, Pote 500 ml, Sacola kraft'
+                    : 'Ex.: Farinha de trigo'
+                }
                 value={form.nome}
                 onChange={(e) => setForm({ ...form, nome: e.target.value })}
                 className="bg-background"
               />
             </div>
             <div>
-              <Label className="input-label">Unidade Base</Label>
-              <Select
-                value={form.unidade_base}
-                onValueChange={(value: UnidadeBase) => setForm({ ...form, unidade_base: value })}
-              >
-                <SelectTrigger className="bg-background">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="bg-popover border shadow-lg">
-                  {unidades.map((unidade) => (
-                    <SelectItem key={unidade.valor} value={unidade.valor}>
-                      {unidade.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="input-label">Custo da Embalagem / Pacote</Label>
+              <Label className="input-label">Quanto você pagou?</Label>
               <InputMoeda
                 value={form.custo_embalagem}
                 onChange={(valor) => setForm({ ...form, custo_embalagem: valor })}
+                placeholder="Ex.: R$ 28,90"
                 className="bg-background"
               />
             </div>
-            <div>
-              <Label className="input-label">Quantidade por embalagem ({getUnidadeAbreviada(form.unidade_base)})</Label>
-              <Input
-                type="number"
-                placeholder={form.categoria === 'embalagem' ? 'Ex: 100 para pacote com 100 un' : 'Ex: 1000 para 1kg'}
-                value={form.quantidade_embalagem || ''}
-                onChange={(e) => setForm({ ...form, quantidade_embalagem: Number(e.target.value) })}
-                className="bg-background"
-                min={0}
-                step="any"
-              />
+            <div className="space-y-2">
+              <Label className="input-label">Quantidade da embalagem</Label>
+              <div className="flex gap-2">
+                <Input
+                  type="number"
+                  placeholder="Ex.: 1000"
+                  value={form.quantidade_embalagem || ''}
+                  onChange={(e) =>
+                    setForm({ ...form, quantidade_embalagem: parseNumeroInput(e.target.value) })
+                  }
+                  className="bg-background flex-1"
+                  min={0}
+                  step="any"
+                />
+                {form.categoria === 'ingrediente' ? (
+                  <Select
+                    value={form.unidade_compra}
+                    onValueChange={(value: UnidadeCompra) =>
+                      setForm({ ...form, unidade_compra: value })
+                    }
+                  >
+                    <SelectTrigger className="bg-background w-[88px] shrink-0">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-popover border shadow-lg">
+                      {UNIDADES_COMPRA_INGREDIENTE.map((unidade) => (
+                        <SelectItem key={unidade.valor} value={unidade.valor}>
+                          {unidade.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <div className="flex h-10 w-[88px] shrink-0 items-center justify-center rounded-md border bg-muted/40 text-sm text-muted-foreground">
+                    un
+                  </div>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Informe a quantidade indicada na embalagem do produto. O CustoCerto calculará automaticamente o custo por grama, mililitro ou unidade.
+                {form.categoria === 'ingrediente' && form.unidade_compra === 'L' && (
+                  <> Para litros, informe o valor da embalagem (ex.: 1 L = informe 1).</>
+                )}
+                {form.categoria === 'ingrediente' && form.unidade_compra === 'kg' && (
+                  <> Para quilos, informe o valor da embalagem (ex.: 1 kg = informe 1).</>
+                )}
+              </p>
             </div>
-            {form.quantidade_embalagem > 0 && (
+            {payloadQuantidade.quantidade_embalagem > 0 && (
               <div className="bg-primary/10 rounded-lg p-3">
                 <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">Custo por {getUnidadeAbreviada(form.unidade_base)}</span>
+                  <span className="text-sm text-muted-foreground">
+                    Custo por {getUnidadeAbreviada(payloadQuantidade.unidade_base)}
+                  </span>
                   <span className="font-bold text-primary">{formatarCustoUnitario(custoUnitarioPreview)}</span>
                 </div>
               </div>
@@ -442,7 +493,7 @@ export default function Ingredientes() {
               <X size={16} className="mr-2" />
               Cancelar
             </Button>
-            <Button onClick={salvar} disabled={!form.nome.trim() || form.quantidade_embalagem <= 0 || adicionando || atualizando}>
+            <Button onClick={salvar} disabled={!formularioValido || adicionando || atualizando}>
               <Save size={16} className="mr-2" />
               {adicionando || atualizando ? 'Salvando...' : 'Salvar'}
             </Button>

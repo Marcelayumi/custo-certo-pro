@@ -1,0 +1,78 @@
+# docker-compose de PRODUÇÃO — PostgreSQL + API CustoCerto.
+# Uso (a partir de backend/):
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# Todas as configurações vêm de variáveis de ambiente (ver .env.prod / README_PRODUCAO.md).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: custocerto-postgres-prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    # Sem publicar porta externa por padrão (acesso só pela rede interna).
+    # Descomente para acesso administrativo externo:
+    # ports:
+    #   - "${DB_EXTERNAL_PORT:-55432}:5432"
+    volumes:
+      - custocerto_pg_data:/var/lib/postgresql/data
+    networks:
+      - custocerto-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    image: custocerto-api:latest
+    container_name: custocerto-api-prod
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      # Banco (host = nome do serviço na rede interna)
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      # JWT (obrigatório, mín. 32 chars)
+      CUSTOCERTO_JWT_SECRET: ${CUSTOCERTO_JWT_SECRET}
+      # CORS (obrigatório em prod, separado por vírgula, sem "*")
+      CUSTOCERTO_CORS_ALLOWED_ORIGINS: ${CUSTOCERTO_CORS_ALLOWED_ORIGINS}
+      # Frontend (links de reset de senha)
+      CUSTOCERTO_APP_FRONTEND_BASE_URL: ${CUSTOCERTO_APP_FRONTEND_BASE_URL}
+      # SMTP
+      CUSTOCERTO_MAIL_SMTP_ENABLED: ${CUSTOCERTO_MAIL_SMTP_ENABLED:-false}
+      CUSTOCERTO_MAIL_FROM: ${CUSTOCERTO_MAIL_FROM:-noreply@custocerto.com.br}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    ports:
+      - "${API_EXTERNAL_PORT:-8080}:8080"
+    networks:
+      - custocerto-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  custocerto_pg_data:
+    name: custocerto_pg_data_prod
+
+networks:
+  custocerto-net:
+    name: custocerto-net
+    driver: bridge

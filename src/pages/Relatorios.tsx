@@ -1,5 +1,5 @@
-import { useState, useMemo, useEffect } from 'react';
-import { TrendingUp, Target, BarChart3, Info } from 'lucide-react';
+import { useState, useMemo, useCallback } from 'react';
+import { TrendingUp, Target, BarChart3, Info, Trophy, TrendingDown } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -7,97 +7,183 @@ import { MonthSelector } from '@/components/ui/MonthSelector';
 import { useFaturamento } from '@/hooks/useFaturamento';
 import { useCustosFixos } from '@/hooks/useCustos';
 import { useCustosVariaveisMes } from '@/hooks/useCustosVariaveisMes';
-import { useMesesComDados } from '@/hooks/useMesesComDados';
 import { useRelatorioTodosMeses } from '@/hooks/useRelatorioTodosMeses';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
-import { format, startOfMonth } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { format } from 'date-fns';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { EvolucaoMesAMes } from '@/components/relatorios/EvolucaoMesAMes';
+import { ExportarRelatorioMenu } from '@/components/relatorios/ExportarRelatorioMenu';
+import {
+  calcularDiasDestaque,
+  calcularDiferencaMeta,
+  calcularPercentualParte,
+  classificarPesoCustosFixos,
+  montarRelatorioMensal,
+  temMovimentacaoNoMes,
+} from '@/lib/relatorios/relatorioMensalCalculos';
+import { gerarResumoGerencialMensal } from '@/lib/relatorios/resumoGerencialMensal';
+import { exportarRelatorioPdf } from '@/lib/relatorios/exportarRelatorioPdf';
 
 function mesToKey(d: Date) {
   return format(d, 'yyyy-MM');
 }
 
+function rotuloDiasRegistrados(dias: number): string {
+  if (dias === 0) return '0 dias registrados';
+  if (dias === 1) return '1 dia registrado';
+  return `${dias} dias registrados`;
+}
+
+function CelulaPagamento({ rotulo, valor, total }: { rotulo: string; valor: number; total: number }) {
+  const percentual = calcularPercentualParte(valor, total);
+  return (
+    <div className="p-3 bg-muted/50 rounded-lg">
+      <p className="text-xs text-muted-foreground">{rotulo}</p>
+      <p className="font-semibold">{formatarMoeda(valor)}</p>
+      {total > 0 && valor > 0 && (
+        <p className="text-xs text-muted-foreground">{formatarPorcentagem(percentual)}</p>
+      )}
+    </div>
+  );
+}
+
+const badgeResumo = {
+  positive: 'bg-positive-surface text-positive-surface-foreground border-positive-surface-foreground/30',
+  neutral: 'bg-neutral-surface text-neutral-surface-foreground border-neutral-surface-foreground/30',
+  attention: 'bg-attention-surface text-attention-surface-foreground border-attention-surface-foreground/30',
+  critical: 'bg-critical-surface text-critical-surface-foreground border-critical-surface-foreground/30',
+} as const;
+
 export default function Relatorios() {
-  const { meses, isLoading: loadingMeses } = useMesesComDados();
   const [mesReferencia, setMesReferencia] = useState(new Date());
 
-  const opcoesMeses = useMemo(() => {
-    if (meses.length > 0) return meses;
-    return [startOfMonth(new Date())];
-  }, [meses]);
-
-  useEffect(() => {
-    if (loadingMeses || opcoesMeses.length === 0) return;
-    const keyAtual = mesToKey(mesReferencia);
-    const existe = opcoesMeses.some(m => mesToKey(m) === keyAtual);
-    if (!existe) setMesReferencia(opcoesMeses[0]);
-  }, [loadingMeses, opcoesMeses, mesReferencia]);
-
-  const { faturamentos, totalMes, diasLancados, isLoading: loadingFat } = useFaturamento(mesReferencia);
+  const {
+    faturamentos,
+    totalMes,
+    diasLancados,
+    carregandoMes: carregandoFat,
+    mesSincronizado: mesSincronizadoFat,
+    totaisPorPagamento,
+  } = useFaturamento(mesReferencia);
   const { totalCustosFixos, isLoading: loadingFixos } = useCustosFixos();
-  const { totalCustosVariaveisMes, porPagamento, isLoading: loadingVar } = useCustosVariaveisMes(mesReferencia);
+  const {
+    totalCustosVariaveisMes,
+    porPagamento,
+    carregandoMes: carregandoVar,
+    mesSincronizado: mesSincronizadoVar,
+  } = useCustosVariaveisMes(mesReferencia);
   const { relatorioPorMes, isLoading: loadingTodosMeses } = useRelatorioTodosMeses();
-  const { metaFaturamentoMensal } = useConfiguracoesNegocio();
+  const { metaFaturamentoMensal, negocioNome } = useConfiguracoesNegocio();
+
+  const carregandoMes = carregandoFat || carregandoVar;
+  const mesSincronizado = mesSincronizadoFat && mesSincronizadoVar;
+  const isLoadingInicial = loadingFixos && !mesSincronizado;
 
   const relatorio = useMemo(() => {
-    const faturamentoTotal = totalMes;
-    const resultado = faturamentoTotal - totalCustosFixos - totalCustosVariaveisMes;
-    const margem = faturamentoTotal > 0 ? (resultado / faturamentoTotal) * 100 : 0;
-    const ticketMedio = diasLancados > 0 ? faturamentoTotal / diasLancados : 0;
-
-    const totalCredito = faturamentos.reduce((acc, f) => acc + Number(f.credito || 0), 0);
-    const totalDebito = faturamentos.reduce((acc, f) => acc + Number(f.debito || 0), 0);
-    const totalPix = faturamentos.reduce((acc, f) => acc + Number(f.pix || 0), 0);
-    const totalDinheiro = faturamentos.reduce((acc, f) => acc + Number(f.dinheiro || 0), 0);
-
-    return {
-      faturamento: faturamentoTotal,
-      custosFixos: totalCustosFixos,
-      custosVariaveis: totalCustosVariaveisMes,
-      resultado,
-      margem,
-      ticketMedio,
+    if (!mesSincronizado) {
+      return montarRelatorioMensal({
+        faturamentos: [],
+        totalMes: 0,
+        diasLancados: 0,
+        totalCustosFixos: 0,
+        totalCustosVariaveisMes: 0,
+      });
+    }
+    return montarRelatorioMensal({
+      faturamentos,
+      totalMes,
       diasLancados,
-      totalCredito,
-      totalDebito,
-      totalPix,
-      totalDinheiro,
-    };
-  }, [faturamentos, totalMes, totalCustosFixos, totalCustosVariaveisMes, diasLancados]);
+      totalCustosFixos,
+      totalCustosVariaveisMes,
+      totaisPorPagamento,
+    });
+  }, [
+    faturamentos,
+    totalMes,
+    diasLancados,
+    totalCustosFixos,
+    totalCustosVariaveisMes,
+    totaisPorPagamento,
+    mesSincronizado,
+  ]);
 
-  const isLoading = loadingFat || loadingFixos || loadingVar || loadingMeses;
+  const diasDestaque = useMemo(
+    () => (mesSincronizado ? calcularDiasDestaque(faturamentos) : { melhor: null, pior: null }),
+    [faturamentos, mesSincronizado],
+  );
 
-  // Peso dos custos fixos no faturamento (%)
   const pesoCustosFixos = relatorio.faturamento > 0
     ? (relatorio.custosFixos / relatorio.faturamento) * 100
     : 0;
+  const classificacaoPeso = classificarPesoCustosFixos(pesoCustosFixos);
 
-  // Texto de interpretação do mês (curto e prático)
-  const interpretacaoMes = useMemo(() => {
-    const { faturamento, custosFixos, resultado } = relatorio;
-    if (resultado < 0) {
-      return 'Este mês fechou em prejuízo. As despesas superaram o faturamento. Vale revisar custos e buscar aumentar as vendas.';
-    }
-    if (faturamento > 0 && custosFixos / faturamento > 0.6) {
-      return 'O mês foi positivo, mas os custos fixos pesam bastante no faturamento. Fique de olho para não apertar a margem.';
-    }
-    if (resultado > 0 && relatorio.margem >= 15) {
-      return 'Faturamento saudável e margem boa. O negócio está no caminho certo.';
-    }
-    if (resultado > 0) {
-      return 'O mês fechou no azul. Continue acompanhando custos e vendas para manter o resultado.';
-    }
-    return 'Confira os números abaixo para entender melhor o desempenho do mês.';
-  }, [relatorio]);
+  const diferencaMeta = calcularDiferencaMeta(relatorio.faturamento, metaFaturamentoMensal);
 
-  if (isLoading) {
+  const resumoGerencial = useMemo(
+    () =>
+      gerarResumoGerencialMensal({
+        mesReferencia,
+        faturamento: relatorio.faturamento,
+        resultado: relatorio.resultado,
+        margem: relatorio.margem,
+        metaFaturamentoMensal,
+        percentualMeta: diferencaMeta.atingido,
+        pesoCustosFixos,
+        classificacaoPeso: classificacaoPeso.classificacao,
+        diasLancados: relatorio.diasLancados,
+      }),
+    [
+      mesReferencia,
+      relatorio,
+      metaFaturamentoMensal,
+      diferencaMeta.atingido,
+      pesoCustosFixos,
+      classificacaoPeso.classificacao,
+    ],
+  );
+
+  const mesSemDados = mesSincronizado && !temMovimentacaoNoMes({
+    diasLancados,
+    totalMes,
+    totalCustosVariaveisMes,
+  });
+
+  const handleExportarPdf = useCallback(() => {
+    exportarRelatorioPdf({
+      mesReferencia,
+      nomeEmpresa: negocioNome || undefined,
+      faturamento: relatorio.faturamento,
+      custosFixos: relatorio.custosFixos,
+      custosVariaveis: relatorio.custosVariaveis,
+      resultado: relatorio.resultado,
+      margem: relatorio.margem,
+      ticketMedio: relatorio.ticketMedio,
+      diasLancados: relatorio.diasLancados,
+      faturamentoPorPagamento: {
+        credito: relatorio.totalCredito,
+        debito: relatorio.totalDebito,
+        pix: relatorio.totalPix,
+        dinheiro: relatorio.totalDinheiro,
+      },
+      custosPorPagamento: porPagamento,
+      metaFaturamentoMensal,
+      percentualMeta: diferencaMeta.atingido,
+      diferencaMetaFaltou: diferencaMeta.faltou,
+      diferencaMetaSuperou: diferencaMeta.superou,
+      pesoCustosFixos,
+      classificacaoPeso,
+      resumoGerencial: resumoGerencial.texto,
+      melhorDia: diasDestaque.melhor,
+      piorDia: diasDestaque.pior,
+    });
+  }, [mesReferencia, negocioNome, relatorio, porPagamento, metaFaturamentoMensal, diferencaMeta, pesoCustosFixos, classificacaoPeso, resumoGerencial.texto, diasDestaque]);
+
+  if (isLoadingInicial) {
     return (
       <div className="space-y-6 animate-fade-in">
         <Skeleton className="h-8 w-64" />
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-28" />)}
+          {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-28" />)}
         </div>
       </div>
     );
@@ -108,92 +194,136 @@ export default function Relatorios() {
       <div className="flex items-center justify-between flex-wrap gap-4">
         <h1 className="page-header">📊 Relatórios Mensais</h1>
         <div className="flex items-center gap-3 flex-wrap">
-          <Select
-            value={mesToKey(mesReferencia)}
-            onValueChange={(value) => {
-              const [y, m] = value.split('-').map(Number);
-              setMesReferencia(new Date(y, m - 1, 1));
-            }}
-          >
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Selecionar mês" />
-            </SelectTrigger>
-            <SelectContent>
-              {opcoesMeses.map((m) => (
-                <SelectItem key={mesToKey(m)} value={mesToKey(m)}>
-                  {format(m, 'MMMM yyyy', { locale: ptBR })}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <MonthSelector mesReferencia={mesReferencia} onChange={setMesReferencia} />
+          <MonthSelector
+            mesReferencia={mesReferencia}
+            onChange={setMesReferencia}
+            detalhe={carregandoMes ? 'Carregando...' : rotuloDiasRegistrados(relatorio.diasLancados)}
+          />
+          <ExportarRelatorioMenu
+            onExportarPdf={handleExportarPdf}
+            desabilitado={carregandoMes || !mesSincronizado}
+          />
         </div>
       </div>
 
+      {mesSemDados && !carregandoMes && (
+        <Alert className={`${badgeResumo.neutral} border`}>
+          <AlertDescription className="text-sm">
+            Não existem lançamentos para este mês.
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* Cards principais */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="bg-success/5 border-success/20">
-          <CardContent className="pt-6">
-            <p className="text-xs text-muted-foreground">Faturamento Total</p>
-            <p className="text-2xl font-bold text-success">{formatarMoeda(relatorio.faturamento)}</p>
-            <p className="text-xs text-muted-foreground">{relatorio.diasLancados} dias lançados</p>
-          </CardContent>
-        </Card>
-        <Card className="bg-destructive/5 border-destructive/20">
-          <CardContent className="pt-6">
-            <p className="text-xs text-muted-foreground">Custos Fixos</p>
-            <p className="text-2xl font-bold text-destructive">{formatarMoeda(relatorio.custosFixos)}</p>
-          </CardContent>
-        </Card>
-        <Card className="bg-warning/5 border-warning/20">
-          <CardContent className="pt-6">
-            <p className="text-xs text-muted-foreground">Custos Variáveis</p>
-            <p className="text-2xl font-bold text-warning">{formatarMoeda(relatorio.custosVariaveis)}</p>
-          </CardContent>
-        </Card>
-        <Card className={relatorio.resultado >= 0 ? 'bg-success/5 border-success/20' : 'bg-destructive/5 border-destructive/20'}>
-          <CardContent className="pt-6">
-            <p className="text-xs text-muted-foreground">{relatorio.resultado >= 0 ? 'Lucro' : 'Prejuízo'}</p>
-            <p className={`text-2xl font-bold ${relatorio.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
-              {formatarMoeda(relatorio.resultado)}
-            </p>
-            <p className="text-xs text-muted-foreground">Margem: {formatarPorcentagem(relatorio.margem)}</p>
-            <p className="text-xs text-muted-foreground mt-2">
-              {relatorio.resultado < 0
-                ? `Faltaram ${formatarMoeda(Math.abs(relatorio.resultado))} para empatar o mês`
-                : `Você fechou com ${formatarMoeda(relatorio.resultado)} acima do ponto de equilíbrio`}
-            </p>
-          </CardContent>
-        </Card>
+        {carregandoMes ? (
+          [1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-28" />)
+        ) : (
+          <>
+            <Card className="bg-success/5 border-success/20">
+              <CardContent className="pt-6">
+                <p className="text-xs text-muted-foreground">Faturamento Total</p>
+                <p className="text-2xl font-bold text-success">{formatarMoeda(relatorio.faturamento)}</p>
+                <p className="text-xs text-muted-foreground">{relatorio.diasLancados} dias lançados</p>
+              </CardContent>
+            </Card>
+            <Card className="bg-warning/5 border-warning/20">
+              <CardContent className="pt-6">
+                <p className="text-xs text-muted-foreground">Custos Fixos</p>
+                <p className="text-2xl font-bold text-warning">{formatarMoeda(relatorio.custosFixos)}</p>
+              </CardContent>
+            </Card>
+            <Card className="bg-warning/5 border-warning/20">
+              <CardContent className="pt-6">
+                <p className="text-xs text-muted-foreground">Custos Variáveis</p>
+                <p className="text-2xl font-bold text-warning">{formatarMoeda(relatorio.custosVariaveis)}</p>
+              </CardContent>
+            </Card>
+            <Card className={mesSemDados || relatorio.resultado >= 0 ? 'bg-success/5 border-success/20' : 'bg-destructive/5 border-destructive/20'}>
+              <CardContent className="pt-6">
+                <p className="text-xs text-muted-foreground">
+                  {mesSemDados || relatorio.resultado >= 0 ? 'Lucro' : 'Prejuízo'}
+                </p>
+                <p className={`text-2xl font-bold ${mesSemDados || relatorio.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
+                  {formatarMoeda(relatorio.resultado)}
+                </p>
+                <p className="text-xs text-muted-foreground">Margem: {formatarPorcentagem(relatorio.margem)}</p>
+                {!mesSemDados && (
+                  <p className="text-xs text-muted-foreground mt-2">
+                    {relatorio.resultado < 0
+                      ? `Faltaram ${formatarMoeda(Math.abs(relatorio.resultado))} para empatar o mês`
+                      : `Você fechou com ${formatarMoeda(relatorio.resultado)} acima do ponto de equilíbrio`}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )}
       </div>
 
-      {/* Interpretação do mês */}
-      <Alert className="bg-muted/30 border-muted">
-        <Info className="h-4 w-4" />
-        <AlertDescription>
-          <span className="font-medium text-sm text-foreground">Resumo do mês: </span>
-          <span className="text-sm text-muted-foreground">{interpretacaoMes}</span>
-        </AlertDescription>
-      </Alert>
+      {/* Resumo gerencial */}
+      {!carregandoMes && (
+        <Alert className={`${badgeResumo[resumoGerencial.semantico]} border`}>
+          <Info className="h-4 w-4" />
+          <AlertDescription>
+            <span className="font-medium text-sm text-foreground">Resumo do mês: </span>
+            <span className="text-sm text-muted-foreground">{resumoGerencial.texto}</span>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Melhor e pior dia */}
+      {!carregandoMes && (diasDestaque.melhor || diasDestaque.pior) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {diasDestaque.melhor && (
+            <Card>
+              <CardContent className="pt-6">
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                  <Trophy size={14} className="shrink-0" />
+                  Melhor dia
+                </p>
+                <p className="text-lg font-bold text-foreground">{formatarMoeda(diasDestaque.melhor.valor)}</p>
+                <p className="text-xs text-muted-foreground">{diasDestaque.melhor.dataCurta}</p>
+              </CardContent>
+            </Card>
+          )}
+          {diasDestaque.pior && (
+            <Card>
+              <CardContent className="pt-6">
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                  <TrendingDown size={14} className="shrink-0" />
+                  Pior dia
+                </p>
+                <p className="text-lg font-bold text-foreground">{formatarMoeda(diasDestaque.pior.valor)}</p>
+                <p className="text-xs text-muted-foreground">{diasDestaque.pior.dataCurta}</p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
 
       {/* Média faturada por dia */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-primary/10">
-              <TrendingUp className="text-primary" size={20} />
+      {carregandoMes ? (
+        <Skeleton className="h-24" />
+      ) : (
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-primary/10">
+                <TrendingUp className="text-primary" size={20} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Média faturada por dia</p>
+                <p className="text-2xl font-bold">{formatarMoeda(relatorio.ticketMedio)}</p>
+                <p className="text-xs text-muted-foreground">{relatorio.diasLancados} dias lançados no mês</p>
+              </div>
             </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Média faturada por dia</p>
-              <p className="text-2xl font-bold">{formatarMoeda(relatorio.ticketMedio)}</p>
-              <p className="text-xs text-muted-foreground">{relatorio.diasLancados} dias lançados no mês</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Faturamento por forma de pagamento */}
-      {(relatorio.totalCredito > 0 || relatorio.totalDebito > 0 || relatorio.totalPix > 0 || relatorio.totalDinheiro > 0) && (
+      {!carregandoMes && (relatorio.totalCredito > 0 || relatorio.totalDebito > 0 || relatorio.totalPix > 0 || relatorio.totalDinheiro > 0) && (
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
@@ -202,65 +332,45 @@ export default function Relatorios() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="p-3 bg-muted/50 rounded-lg">
-                <p className="text-xs text-muted-foreground">Crédito</p>
-                <p className="font-semibold">{formatarMoeda(relatorio.totalCredito)}</p>
-              </div>
-              <div className="p-3 bg-muted/50 rounded-lg">
-                <p className="text-xs text-muted-foreground">Débito</p>
-                <p className="font-semibold">{formatarMoeda(relatorio.totalDebito)}</p>
-              </div>
-              <div className="p-3 bg-muted/50 rounded-lg">
-                <p className="text-xs text-muted-foreground">PIX</p>
-                <p className="font-semibold">{formatarMoeda(relatorio.totalPix)}</p>
-              </div>
-              <div className="p-3 bg-muted/50 rounded-lg">
-                <p className="text-xs text-muted-foreground">Dinheiro</p>
-                <p className="font-semibold">{formatarMoeda(relatorio.totalDinheiro)}</p>
-              </div>
+              <CelulaPagamento rotulo="Crédito" valor={relatorio.totalCredito} total={relatorio.faturamento} />
+              <CelulaPagamento rotulo="Débito" valor={relatorio.totalDebito} total={relatorio.faturamento} />
+              <CelulaPagamento rotulo="PIX" valor={relatorio.totalPix} total={relatorio.faturamento} />
+              <CelulaPagamento rotulo="Dinheiro" valor={relatorio.totalDinheiro} total={relatorio.faturamento} />
             </div>
           </CardContent>
         </Card>
       )}
 
       {/* Custos Variáveis por forma de pagamento */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">
-            💳 Custos Variáveis por Forma de Pagamento
-          </CardTitle>
-          <CardDescription>
-            Mostra como os custos variáveis foram pagos no mês (em qual forma de pagamento saiu o dinheiro).
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="p-3 bg-muted/50 rounded-lg">
-              <p className="text-xs text-muted-foreground">Crédito</p>
-              <p className="font-semibold">{formatarMoeda(porPagamento.credito)}</p>
+      {carregandoMes ? (
+        <Skeleton className="h-40" />
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              💳 Custos Variáveis por Forma de Pagamento
+            </CardTitle>
+            <CardDescription>
+              Mostra como os custos variáveis foram pagos no mês (em qual forma de pagamento saiu o dinheiro).
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <CelulaPagamento rotulo="Crédito" valor={porPagamento.credito} total={relatorio.custosVariaveis} />
+              <CelulaPagamento rotulo="Débito" valor={porPagamento.debito} total={relatorio.custosVariaveis} />
+              <CelulaPagamento rotulo="PIX" valor={porPagamento.pix} total={relatorio.custosVariaveis} />
+              <CelulaPagamento rotulo="Dinheiro" valor={porPagamento.dinheiro} total={relatorio.custosVariaveis} />
             </div>
-            <div className="p-3 bg-muted/50 rounded-lg">
-              <p className="text-xs text-muted-foreground">Débito</p>
-              <p className="font-semibold">{formatarMoeda(porPagamento.debito)}</p>
+            <div className="mt-3 p-3 bg-muted/30 rounded-lg flex justify-between items-center">
+              <p className="text-xs text-muted-foreground font-medium">Total Custos Variáveis</p>
+              <p className="font-bold">{formatarMoeda(relatorio.custosVariaveis)}</p>
             </div>
-            <div className="p-3 bg-muted/50 rounded-lg">
-              <p className="text-xs text-muted-foreground">PIX</p>
-              <p className="font-semibold">{formatarMoeda(porPagamento.pix)}</p>
-            </div>
-            <div className="p-3 bg-muted/50 rounded-lg">
-              <p className="text-xs text-muted-foreground">Dinheiro</p>
-              <p className="font-semibold">{formatarMoeda(porPagamento.dinheiro)}</p>
-            </div>
-          </div>
-          <div className="mt-3 p-3 bg-muted/30 rounded-lg flex justify-between items-center">
-            <p className="text-xs text-muted-foreground font-medium">Total Custos Variáveis</p>
-            <p className="font-bold">{formatarMoeda(relatorio.custosVariaveis)}</p>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Meta x Realizado */}
-      {metaFaturamentoMensal > 0 && (
+      {!carregandoMes && !mesSemDados && metaFaturamentoMensal > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
@@ -285,15 +395,27 @@ export default function Relatorios() {
             <div className="flex items-center justify-between p-3 bg-primary/10 rounded-lg">
               <span className="text-sm font-medium">Atingido</span>
               <span className={`font-bold ${relatorio.faturamento >= metaFaturamentoMensal ? 'text-success' : 'text-warning'}`}>
-                {formatarPorcentagem(relatorio.faturamento > 0 ? (relatorio.faturamento / metaFaturamentoMensal) * 100 : 0)}
+                {formatarPorcentagem(diferencaMeta.atingido)}
               </span>
             </div>
+            {diferencaMeta.faltou > 0 && (
+              <div className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
+                <span className="text-sm text-muted-foreground">Faltaram</span>
+                <span className="font-bold text-warning">{formatarMoeda(diferencaMeta.faltou)}</span>
+              </div>
+            )}
+            {diferencaMeta.superou > 0 && (
+              <div className="flex items-center justify-between p-3 bg-success/10 rounded-lg">
+                <span className="text-sm text-muted-foreground">Você superou a meta em</span>
+                <span className="font-bold text-success">{formatarMoeda(diferencaMeta.superou)}</span>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
 
       {/* Peso dos custos fixos no faturamento */}
-      {relatorio.faturamento > 0 && (
+      {!carregandoMes && relatorio.faturamento > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
@@ -307,44 +429,22 @@ export default function Relatorios() {
           <CardContent>
             <div className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
               <p className="text-sm text-muted-foreground">Custos fixos representam</p>
-              <p className="text-xl font-bold">{formatarPorcentagem(pesoCustosFixos)}</p>
+              <div className="text-right">
+                <p className="text-xl font-bold">{formatarPorcentagem(pesoCustosFixos)}</p>
+                <p className="text-xs font-medium text-muted-foreground">{classificacaoPeso.rotulo}</p>
+              </div>
             </div>
-            <p className="text-xs text-muted-foreground mt-2">
-              {pesoCustosFixos > 60 ? 'Esse percentual está alto. Custos fixos pesados deixam pouco espaço para lucro.' : pesoCustosFixos > 40 ? 'Percentual moderado. Acompanhe para não subir demais.' : 'Percentual saudável em relação ao faturamento.'}
-            </p>
+            <p className="text-xs text-muted-foreground mt-2">{classificacaoPeso.mensagem}</p>
           </CardContent>
         </Card>
       )}
 
       {/* Evolução mensal */}
-      {relatorioPorMes.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <TrendingUp size={20} />
-              Evolução mês a mês
-            </CardTitle>
-            <CardDescription>
-              Faturamento, custos totais e resultado dos últimos meses para você enxergar tendências.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
-              {relatorioPorMes.slice(0, 12).map((r) => (
-                <div key={r.mesKey} className="flex items-center justify-between p-3 bg-muted/20 rounded-lg text-sm">
-                  <span className="font-medium capitalize">{format(r.mes, 'MMMM yyyy', { locale: ptBR })}</span>
-                  <div className="flex items-center gap-4 text-muted-foreground">
-                    <span>Fat: {formatarMoeda(r.faturamento)}</span>
-                    <span>Custos: {formatarMoeda(r.custosFixos + r.custosVariaveis)}</span>
-                    <span className={r.resultado >= 0 ? 'text-success font-medium' : 'text-destructive font-medium'}>
-                      {r.resultado >= 0 ? 'Lucro' : 'Prej.'}: {formatarMoeda(r.resultado)}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+      {!loadingTodosMeses && relatorioPorMes.length > 0 && (
+        <EvolucaoMesAMes
+          itens={relatorioPorMes}
+          mesSelecionadoKey={mesToKey(mesReferencia)}
+        />
       )}
 
       <p className="text-xs text-muted-foreground text-center">

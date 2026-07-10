@@ -1,13 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { getApiErrorMessage } from '@/lib/api/apiError';
-import { shouldLoadFichaDetailFromApi, logApi } from '@/lib/api/config';
+import { logApi } from '@/lib/api/config';
 import { fichaTecnicaDetailQueryKey } from '@/lib/fichas/queryKeys';
 import { fetchFichaTecnicaByProduto } from '@/services/api/fichaTecnicaService';
+import { apiQueryRetry } from '@/hooks/apiQueryRetry';
 
 /** Detalhe da ficha para edição (API Java). */
 export function useFichaTecnicaDetail(produtoId: string, enabled: boolean) {
-  const apiLoad = shouldLoadFichaDetailFromApi();
-
   return useQuery({
     queryKey: fichaTecnicaDetailQueryKey(produtoId),
     queryFn: async ({ signal }) => {
@@ -19,11 +17,8 @@ export function useFichaTecnicaDetail(produtoId: string, enabled: boolean) {
       }
       return detail;
     },
-    enabled: apiLoad && enabled && !!produtoId,
-    retry: 1,
+    enabled: enabled && !!produtoId,
+    retry: apiQueryRetry,
+    staleTime: 60_000,
   });
-}
-
-export function useFichaDetailErrorMessage(error: unknown): string | null {
-  return error ? getApiErrorMessage(error) : null;
 }

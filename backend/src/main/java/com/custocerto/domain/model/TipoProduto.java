@@ -5,5 +5,6 @@ package com.custocerto.domain.model;
  */
 public enum TipoProduto {
     PRODUCAO,
-    REVENDA
+    REVENDA,
+    PREPARO
 }

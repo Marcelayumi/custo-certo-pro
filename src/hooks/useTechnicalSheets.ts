@@ -1,87 +1,45 @@
 /**
- * Fichas técnicas: leitura gradual via VITE_USE_API_FICHAS (Fase 2).
- * Escrita permanece em useFichasTecnicas (Supabase) até Fase 3.
+ * Fichas técnicas: leitura via API Java.
  */
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getApiErrorMessage } from '@/lib/api/apiError';
-import { isApiFichasEnabled, logApi } from '@/lib/api/config';
+import { logApi } from '@/lib/api/config';
 import {
   fichaApiParaFichaLegado,
   fichaApiResumoParaLegado,
-  supabaseFichaParaResumo,
 } from '@/lib/api/fichaTecnicaMappers';
-import { logFichaFallbackActive } from '@/lib/fichas/fichaCatalogLog';
 import { TECHNICAL_SHEETS_API_QUERY_KEY } from '@/lib/fichas/queryKeys';
 import type { FichaResumo } from '@/lib/products/enrichProdutos';
 import { fetchFichasTecnicasResumo } from '@/services/api/fichaTecnicaService';
-import {
-  useFichasTecnicas,
-  type FichaTecnicaComJoin,
-} from '@/hooks/useFichasTecnicas';
+import { apiQueryRetry } from '@/hooks/apiQueryRetry';
+import type { FichaTecnica } from '@/types';
 
-export type TechnicalSheetsDataSource = 'api' | 'supabase';
+export type FichaLegado = FichaTecnica & {
+  produto_id: string;
+  custoUnitarioProducao?: number;
+  revisaoAtual?: number;
+  possuiEmbalagem?: boolean;
+  quantidadeItens?: number;
+};
 
-function useTechnicalSheetsApiQuery() {
-  return useQuery({
+export function useTechnicalSheets() {
+  const apiQuery = useQuery({
     queryKey: TECHNICAL_SHEETS_API_QUERY_KEY,
     queryFn: async ({ signal }) => {
       const list = await fetchFichasTecnicasResumo(signal);
       logApi('fichas', `GET /fichas-tecnicas — ${list.length} resumo(s)`);
       return list;
     },
-    enabled: isApiFichasEnabled(),
-    retry: 1,
+    retry: apiQueryRetry,
+    staleTime: 60_000,
   });
-}
-
-function useTechnicalSheetsSupabaseRead(enabled: boolean) {
-  const { fichas, isLoading, error } = useFichasTecnicas({ enabled });
-
-  const fichasResumo = useMemo(
-    () => fichas.map((f) => supabaseFichaParaResumo(f)),
-    [fichas]
-  );
-
-  return {
-    fichasResumo,
-    fichasLegado: fichas as FichaTecnicaComJoin[],
-    isLoading,
-    error,
-    errorMessage: error ? String(error) : null,
-    isOffline: false,
-    dataSource: 'supabase' as const,
-    refetch: () => {},
-    isFetching: false,
-    fichasFallbackActive: false,
-  };
-}
-
-/**
- * Leitura unificada de fichas (API ou Supabase, com fallback se API falhar).
- * Não expõe salvar/remover — use useFichasTecnicas para escrita.
- */
-export function useTechnicalSheets() {
-  const apiEnabled = isApiFichasEnabled();
-  const apiQuery = useTechnicalSheetsApiQuery();
 
   const apiItems = apiQuery.data ?? [];
-  const apiOffline = apiEnabled && !apiQuery.isLoading && !!apiQuery.error;
 
-  const supabaseReadEnabled =
-    !apiEnabled || apiOffline;
-
-  const supabase = useTechnicalSheetsSupabaseRead(supabaseReadEnabled);
-
-  useEffect(() => {
-    if (apiOffline && apiQuery.error) {
-      logFichaFallbackActive(getApiErrorMessage(apiQuery.error));
-    }
-  }, [apiOffline, apiQuery.error]);
-
-  const apiResult = useMemo(() => {
+  return useMemo(() => {
     const fichasResumo = apiItems.map(fichaApiResumoParaLegado);
-    const fichasLegado = apiItems.map(fichaApiParaFichaLegado) as FichaTecnicaComJoin[];
+    const fichasLegado = apiItems.map(fichaApiParaFichaLegado) as FichaLegado[];
     return {
       fichasResumo,
       fichasLegado,
@@ -89,10 +47,8 @@ export function useTechnicalSheets() {
       error: apiQuery.error,
       errorMessage: apiQuery.error ? getApiErrorMessage(apiQuery.error) : null,
       isOffline: !!apiQuery.error,
-      dataSource: 'api' as const,
       refetch: apiQuery.refetch,
       isFetching: apiQuery.isFetching,
-      fichasFallbackActive: false,
     };
   }, [
     apiItems,
@@ -101,20 +57,6 @@ export function useTechnicalSheets() {
     apiQuery.refetch,
     apiQuery.isFetching,
   ]);
-
-  if (!apiEnabled) {
-    return supabase;
-  }
-
-  if (apiOffline) {
-    return { ...supabase, fichasFallbackActive: true };
-  }
-
-  return apiResult;
-}
-
-export function isTechnicalSheetsApiMode(): boolean {
-  return isApiFichasEnabled();
 }
 
 export type { FichaResumo };

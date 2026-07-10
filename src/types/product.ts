@@ -1,8 +1,9 @@
 /**
  * Tipos alinhados ao backend Java (ProdutoResponse / requests).
  */
-export type ProductTipoApi = 'PRODUCAO' | 'REVENDA';
+export type ProductTipoApi = 'PRODUCAO' | 'REVENDA' | 'PREPARO';
 export type ProductCategoriaApi = 'DOCE' | 'SALGADO';
+export type ProductUnidadeRendimentoApi = 'G' | 'ML' | 'UNIDADE';
 export type TaxaVendaTipoApi = 'PERCENTUAL_SOBRE_PRECO' | 'VALOR_FIXO';
 
 export interface ProductApi {
@@ -13,6 +14,7 @@ export interface ProductApi {
   custoCompra: string | number | null;
   margemLucro: string | number | null;
   rendimento: string | number;
+  unidadeRendimento: ProductUnidadeRendimentoApi | null;
   tempoProducaoMinutos: number;
   categoria: ProductCategoriaApi | null;
   ativo: boolean;
@@ -28,6 +30,7 @@ export interface ProductCreateApi {
   custoCompra?: number | null;
   margemLucro?: number | null;
   rendimento?: number;
+  unidadeRendimento?: ProductUnidadeRendimentoApi | null;
   tempoProducaoMinutos?: number;
   categoria?: ProductCategoriaApi | null;
 }
@@ -39,6 +42,7 @@ export interface ProductUpdateApi {
   custoCompra?: number | null;
   margemLucro?: number | null;
   rendimento: number;
+  unidadeRendimento?: ProductUnidadeRendimentoApi | null;
   tempoProducaoMinutos: number;
   categoria?: ProductCategoriaApi | null;
   ativo: boolean;

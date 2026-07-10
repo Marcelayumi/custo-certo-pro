@@ -1,29 +1,66 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Plus, Trash2, FileText, Save, Package, Search, Cookie, Sandwich, Info } from 'lucide-react';
-import { useFichasTecnicas } from '@/hooks/useFichasTecnicas';
+import { Plus, Trash2, FileText, Save, Package, Search, Cookie, Sandwich, Info, AlertTriangle } from 'lucide-react';
 import { useFichaTecnicaDetail } from '@/hooks/useFichaTecnicaDetail';
 import { useFichaTecnicaSave } from '@/hooks/useFichaTecnicaSave';
-import { isFichaWriteApiMode } from '@/hooks/useFichaTecnicaSave';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
-import { isTechnicalSheetsApiMode } from '@/hooks/useTechnicalSheets';
-import { useInsumos, isEmbalagemInsumo, isInsumosApiMode } from '@/hooks/useInsumos';
-import { fichaDetailParaFormulario } from '@/lib/api/fichaTecnicaMappers';
-import { shouldLoadFichaDetailFromApi } from '@/lib/api/config';
+import { useInsumos, isEmbalagemInsumo, nomeFormularioInsumo } from '@/hooks/useInsumos';
+import { custoUnitarioDaFicha, fichaDetailParaFormulario, type FichaFormComposicao } from '@/lib/api/fichaTecnicaMappers';
+import {
+  hintEquivalenciaEmbalagem,
+  labelUnidadeEntrada,
+  normalizarUnidadeEntradaInsumo,
+  opcoesUnidadeEntradaInsumo,
+  quantidadeComposicaoParaBase,
+  type UnidadeEntradaComposicao,
+  unidadeRendimentoParaBase,
+} from '@/lib/fichas/quantidadeComposicao';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { formatarMoeda, formatarCustoUnitario, getUnidadeAbreviada, gerarId, getTipoProdutoLabel } from '@/lib/formatters';
+import { formatarMoeda, formatarCustoUnitario, formatarNomeExibicao, getUnidadeAbreviada, gerarId, getTipoProdutoLabel } from '@/lib/formatters';
 import { useNavigate } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
-interface ItemForm {
-  tempId: string;
-  ingrediente_id: string;
-  quantidade: number;
+const LABEL_INSUMO_PRODUZIDO = 'Insumo Produzido';
+const LABEL_INSUMOS_PRODUZIDOS = 'Insumos Produzidos';
+
+type AvisoSalvarFicha = { titulo: string; impacto: string };
+
+const badgeSemantico = {
+  positive: 'bg-positive-surface text-positive-surface-foreground border-positive-surface-foreground/30',
+  attention: 'bg-attention-surface text-attention-surface-foreground border-attention-surface-foreground/30',
+  neutral: 'bg-neutral-surface text-neutral-surface-foreground border-neutral-surface-foreground/30',
+  critical: 'bg-critical-surface text-critical-surface-foreground border-critical-surface-foreground/30',
+} as const;
+
+function contarLabel(qtd: number, singular: string, plural: string): string {
+  return qtd === 1 ? `1 ${singular}` : `${qtd} ${plural}`;
+}
+
+function BadgeSubtotal({ valor }: { valor: number }) {
+  return (
+    <div className="shrink-0 text-right min-w-[4rem]">
+      <p className="text-[10px] text-muted-foreground/70 leading-none mb-0.5">Subtotal</p>
+      <span className={`inline-flex px-1.5 py-0.5 rounded text-[11px] font-medium border ${badgeSemantico.neutral}`}>
+        {formatarMoeda(valor)}
+      </span>
+    </div>
+  );
 }
 
 interface EmbalagemSelecionada {
@@ -31,25 +68,25 @@ interface EmbalagemSelecionada {
   ingrediente_id: string;
 }
 
+function unidadePreparoLabel(unidade?: string | null): string {
+  if (!unidade) return 'g';
+  const map: Record<string, string> = { g: 'g', ml: 'ml', unidade: 'un' };
+  return map[unidade] ?? getUnidadeAbreviada(unidade);
+}
+
 export default function FichaTecnica() {
-  const loadFichaFromApi = shouldLoadFichaDetailFromApi();
-  const fichaWriteApi = isFichaWriteApiMode();
-  const { obterFichaPorProduto } = useFichasTecnicas({ enabled: !loadFichaFromApi });
   const { salvarAsync, salvando } = useFichaTecnicaSave();
   const {
     produtos,
     fichas,
-    fichasDataSource,
-    fichasFallbackActive,
+    fichasResumo,
     isLoading: loadingProdutos,
-    dataSource: productsDataSource,
   } = useProductCatalog('ficha-tecnica');
-  const fichasApiMode = isTechnicalSheetsApiMode();
-  const { insumos, isLoading: loadingInsumos, dataSource: insumosDataSource } = useInsumos();
+  const { insumos, isLoading: loadingInsumos } = useInsumos();
   const navigate = useNavigate();
   
   const [produtoSelecionadoId, setProdutoSelecionadoId] = useState<string>('');
-  const [itens, setItens] = useState<ItemForm[]>([]);
+  const [composicao, setComposicao] = useState<FichaFormComposicao[]>([]);
   const [embalagensSelecionadas, setEmbalagensSelecionadas] = useState<EmbalagemSelecionada[]>([]);
   const [alterado, setAlterado] = useState(false);
   const [dialogAberto, setDialogAberto] = useState(false);
@@ -57,6 +94,17 @@ export default function FichaTecnica() {
   const [modoSemProduto, setModoSemProduto] = useState(false);
   const [tituloTemporario, setTituloTemporario] = useState('');
   const [tempoProducaoMin, setTempoProducaoMin] = useState<number>(0);
+  const [feedbackReceita, setFeedbackReceita] = useState<string | null>(null);
+  const [dialogAvisosAberto, setDialogAvisosAberto] = useState(false);
+  const [avisosSalvar, setAvisosSalvar] = useState<AvisoSalvarFicha[]>([]);
+
+  useEffect(() => {
+    if (!feedbackReceita) return;
+    const timer = setTimeout(() => setFeedbackReceita(null), 3000);
+    return () => clearTimeout(timer);
+  }, [feedbackReceita]);
+
+  const mostrarFeedback = (mensagem: string) => setFeedbackReceita(mensagem);
 
   const produtoSelecionado = useMemo(() => 
     produtos.find(p => p.id === produtoSelecionadoId),
@@ -65,7 +113,7 @@ export default function FichaTecnica() {
 
   const fichaDetailQuery = useFichaTecnicaDetail(produtoSelecionadoId, !!produtoSelecionadoId);
 
-  // Separar ingredientes e embalagens (API: tipoInsumo; Supabase legado: prefixo [EMB])
+  // Separar ingredientes e embalagens (tipoInsumo da API)
   const ingredientesPuros = useMemo(
     () => insumos.filter((i) => !isEmbalagemInsumo(i)),
     [insumos]
@@ -76,7 +124,20 @@ export default function FichaTecnica() {
     [insumos]
   );
 
-  // Filtrar apenas produtos que precisam de ficha técnica
+  const preparosDisponiveis = useMemo(() => {
+    return produtos
+      .filter((p) => p.tipo === 'preparo' && p.id !== produtoSelecionadoId)
+      .filter((p) => fichasResumo.some((f) => f.produto_id === p.id))
+      .map((p) => {
+        const ficha = fichasResumo.find((f) => f.produto_id === p.id);
+        return {
+          ...p,
+          custoUnitario: custoUnitarioDaFicha(ficha, p.rendimento || 1),
+        };
+      });
+  }, [produtos, fichasResumo, produtoSelecionadoId]);
+
+  // Filtrar produtos que precisam de ficha técnica (inclui preparos)
   const produtosComFicha = useMemo(() => 
     produtos.filter(p => p.tipo !== 'revenda'),
     [produtos]
@@ -107,20 +168,20 @@ export default function FichaTecnica() {
     };
   }, [produtosComFichaCadastrada, fichas, busca]);
 
-  // Carregar ficha existente — API Java (detalhe)
+  // Carregar ficha existente via API Java
   useEffect(() => {
-    if (!produtoSelecionadoId || !loadFichaFromApi) return;
+    if (!produtoSelecionadoId) return;
     if (fichaDetailQuery.isFetching) return;
 
     if (fichaDetailQuery.isError) {
-      setItens([]);
+      setComposicao([]);
       setEmbalagensSelecionadas([]);
     } else if (fichaDetailQuery.data) {
-      const { itens: itensForm, embalagens } = fichaDetailParaFormulario(fichaDetailQuery.data);
-      setItens(itensForm);
+      const { composicao: composicaoForm, embalagens } = fichaDetailParaFormulario(fichaDetailQuery.data);
+      setComposicao(composicaoForm);
       setEmbalagensSelecionadas(embalagens);
     } else {
-      setItens([]);
+      setComposicao([]);
       setEmbalagensSelecionadas([]);
     }
     setTempoProducaoMin(Number(produtoSelecionado?.tempo_producao ?? 0));
@@ -128,68 +189,71 @@ export default function FichaTecnica() {
     setDialogAberto(true);
   }, [
     produtoSelecionadoId,
-    loadFichaFromApi,
     fichaDetailQuery.data,
     fichaDetailQuery.isFetching,
     fichaDetailQuery.isError,
     produtoSelecionado,
   ]);
 
-  // Carregar ficha existente — Supabase (legado)
-  useEffect(() => {
-    if (!produtoSelecionadoId || loadFichaFromApi) return;
-
-    const fichaExistente = obterFichaPorProduto(produtoSelecionadoId);
-    if (fichaExistente?.itens_ficha_tecnica) {
-      const itensIngredientes: ItemForm[] = [];
-      const itensEmbalagens: EmbalagemSelecionada[] = [];
-      setTempoProducaoMin(
-        Number(
-          (fichaExistente as { produtos?: { tempo_producao?: number } }).produtos?.tempo_producao ??
-            produtoSelecionado?.tempo_producao ??
-            0
-        )
-      );
-
-      fichaExistente.itens_ficha_tecnica.forEach((item) => {
-        const ing = insumos.find((i) => i.id === item.ingrediente_id);
-        if (ing && isEmbalagemInsumo(ing)) {
-          itensEmbalagens.push({
-            tempId: gerarId(),
-            ingrediente_id: item.ingrediente_id,
-          });
-        } else {
-          itensIngredientes.push({
-            tempId: gerarId(),
-            ingrediente_id: item.ingrediente_id,
-            quantidade: Number(item.quantidade),
-          });
-        }
-      });
-
-      setItens(itensIngredientes);
-      setEmbalagensSelecionadas(itensEmbalagens);
-    } else {
-      setItens([]);
-      setEmbalagensSelecionadas([]);
-      setTempoProducaoMin(Number(produtoSelecionado?.tempo_producao ?? 0));
-    }
-    setAlterado(false);
-    setDialogAberto(true);
-  }, [produtoSelecionadoId, loadFichaFromApi, obterFichaPorProduto, insumos, produtoSelecionado]);
-
-  // Calcular custos dos itens
-  const itensComCusto = useMemo(() => {
-    return itens.map(item => {
-      const ingrediente = ingredientesPuros.find(i => i.id === item.ingrediente_id) || insumos.find(i => i.id === item.ingrediente_id);
-      const custoTotal = ingrediente ? Number(ingrediente.custo_unitario) * item.quantidade : 0;
-      return { ...item, custoTotal, ingrediente };
+  const composicaoComCusto = useMemo(() => {
+    return composicao.map((item) => {
+      if (item.tipo === 'preparo') {
+        const preparo = preparosDisponiveis.find((p) => p.id === item.referencia_id)
+          ?? produtos.find((p) => p.id === item.referencia_id);
+        const ficha = fichasResumo.find((f) => f.produto_id === item.referencia_id);
+        const custoUnitario = custoUnitarioDaFicha(ficha, preparo?.rendimento || 1);
+        const custoTotal = custoUnitario * item.quantidade;
+        return {
+          ...item,
+          custoTotal,
+          preparo,
+          unidade: unidadePreparoLabel(preparo?.unidade_rendimento),
+        };
+      }
+      const ingrediente = ingredientesPuros.find((i) => i.id === item.referencia_id)
+        || insumos.find((i) => i.id === item.referencia_id);
+      const unidadeEntrada = ingrediente
+        ? normalizarUnidadeEntradaInsumo(
+            item.unidade_entrada,
+            ingrediente.unidade_base,
+            Number(ingrediente.quantidade_embalagem),
+          )
+        : undefined;
+      const quantidadeBase = ingrediente && unidadeEntrada
+        ? quantidadeComposicaoParaBase(
+            item.quantidade,
+            unidadeEntrada,
+            Number(ingrediente.quantidade_embalagem),
+          )
+        : item.quantidade;
+      const custoTotal = ingrediente ? Number(ingrediente.custo_unitario) * quantidadeBase : 0;
+      return {
+        ...item,
+        custoTotal,
+        ingrediente,
+        unidadeEntrada,
+        unidade: ingrediente ? getUnidadeAbreviada(ingrediente.unidade_base) : '',
+      };
     });
-  }, [itens, insumos, ingredientesPuros]);
+  }, [composicao, insumos, ingredientesPuros, preparosDisponiveis, produtos, fichasResumo]);
 
-  const custoTotalIngredientes = useMemo(() => 
-    itensComCusto.reduce((acc, item) => acc + item.custoTotal, 0),
-    [itensComCusto]
+  const insumosPorId = useMemo(
+    () =>
+      Object.fromEntries(
+        insumos.map((ing) => [
+          ing.id,
+          {
+            unidade_base: ing.unidade_base,
+            quantidade_embalagem: Number(ing.quantidade_embalagem),
+          },
+        ]),
+      ),
+    [insumos],
+  );
+
+  const custoTotalComposicao = useMemo(
+    () => composicaoComCusto.reduce((acc, item) => acc + item.custoTotal, 0),
+    [composicaoComCusto],
   );
 
   // Calcular custo total das embalagens selecionadas
@@ -200,32 +264,110 @@ export default function FichaTecnica() {
     }, 0);
   }, [embalagensSelecionadas, insumos]);
 
-  const custoTotalReceita = custoTotalIngredientes + custoEmbalagem;
-  const rendimento = produtoSelecionado?.rendimento || 1;
+  const custoTotalReceita = custoTotalComposicao + custoEmbalagem;
+  const rendimento = produtoSelecionado?.tipo === 'preparo'
+    ? (produtoSelecionado?.rendimento || 1)
+    : (produtoSelecionado?.rendimento || 1);
   const custoUnitario = custoTotalReceita / rendimento;
 
-  const adicionarItem = () => {
-    if (ingredientesPuros.length === 0) {
-      return;
+  const composicaoValida = useMemo(
+    () => composicao.filter((i) => i.referencia_id && i.quantidade > 0),
+    [composicao],
+  );
+  const embalagensValidas = useMemo(
+    () => embalagensSelecionadas.filter((e) => e.ingrediente_id),
+    [embalagensSelecionadas],
+  );
+  const custoCalculadoValido = custoTotalReceita > 0 && composicaoValida.length > 0;
+
+  const resumoFichas = useMemo(() => {
+    const cadastradas = produtosComFichaCadastrada.length;
+    const pendentes = produtosComFicha.filter(
+      (p) => !fichas.some((f) => f.produto_id === p.id),
+    ).length;
+
+    if (cadastradas === 0 && pendentes > 0) {
+      return pendentes === 1
+        ? '1 produto ainda precisa de ficha técnica.'
+        : `${pendentes} produtos ainda precisam de ficha técnica.`;
     }
-    setItens(prevItens => [...prevItens, {
+    if (cadastradas > 0 && pendentes === 0) {
+      return cadastradas === 1
+        ? 'Você possui 1 ficha cadastrada. Todas as fichas técnicas estão prontas.'
+        : `Você possui ${cadastradas} fichas cadastradas. Todas as fichas técnicas estão prontas.`;
+    }
+    if (cadastradas > 0 && pendentes > 0) {
+      return `${cadastradas === 1 ? 'Você possui 1 ficha cadastrada.' : `Você possui ${cadastradas} fichas cadastradas.`} ${pendentes === 1 ? '1 produto ainda precisa de ficha técnica.' : `${pendentes} produtos ainda precisam de ficha técnica.`}`;
+    }
+    return '';
+  }, [produtosComFichaCadastrada.length, produtosComFicha, fichas]);
+
+  const adicionarIngrediente = () => {
+    if (ingredientesPuros.length === 0) return;
+    setComposicao((prev) => [...prev, {
       tempId: gerarId(),
-      ingrediente_id: '',
+      tipo: 'ingrediente',
+      referencia_id: '',
       quantidade: 0,
     }]);
     setAlterado(true);
+    mostrarFeedback('Ingrediente adicionado.');
   };
 
-  const removerItem = (tempId: string) => {
-    setItens(itens.filter(item => item.tempId !== tempId));
+  const adicionarPreparo = () => {
+    if (preparosDisponiveis.length === 0) return;
+    setComposicao((prev) => [...prev, {
+      tempId: gerarId(),
+      tipo: 'preparo',
+      referencia_id: '',
+      quantidade: 0,
+    }]);
     setAlterado(true);
+    mostrarFeedback(`${LABEL_INSUMO_PRODUZIDO} adicionado.`);
   };
 
-  const atualizarItem = (tempId: string, campo: 'ingrediente_id' | 'quantidade', valor: string | number) => {
-    setItens(itens.map(item => 
-      item.tempId === tempId ? { ...item, [campo]: valor } : item
-    ));
+  const removerComposicao = (tempId: string) => {
+    setComposicao(composicao.filter((item) => item.tempId !== tempId));
     setAlterado(true);
+    mostrarFeedback('Item removido. Custo atualizado automaticamente.');
+  };
+
+  const atualizarComposicao = (
+    tempId: string,
+    campo: 'referencia_id' | 'quantidade' | 'unidade_entrada',
+    valor: string | number,
+  ) => {
+    setComposicao((prev) =>
+      prev.map((item) => {
+        if (item.tempId !== tempId) return item;
+        if (campo === 'referencia_id') {
+          const novoRef = String(valor);
+          if (item.tipo === 'ingrediente') {
+            const ing = ingredientesPuros.find((i) => i.id === novoRef)
+              || insumos.find((i) => i.id === novoRef);
+            return {
+              ...item,
+              referencia_id: novoRef,
+              unidade_entrada: ing?.unidade_base ?? 'g',
+            };
+          }
+          const prep = preparosDisponiveis.find((p) => p.id === novoRef);
+          return {
+            ...item,
+            referencia_id: novoRef,
+            unidade_entrada: unidadeRendimentoParaBase(prep?.unidade_rendimento),
+          };
+        }
+        if (campo === 'unidade_entrada') {
+          return { ...item, unidade_entrada: valor as UnidadeEntradaComposicao };
+        }
+        return { ...item, [campo]: valor };
+      }),
+    );
+    setAlterado(true);
+    if (campo === 'quantidade' || campo === 'referencia_id' || campo === 'unidade_entrada') {
+      mostrarFeedback('Custo atualizado automaticamente.');
+    }
   };
 
   const adicionarEmbalagem = () => {
@@ -234,11 +376,13 @@ export default function FichaTecnica() {
       ingrediente_id: '',
     }]);
     setAlterado(true);
+    mostrarFeedback('Embalagem adicionada.');
   };
 
   const removerEmbalagem = (tempId: string) => {
     setEmbalagensSelecionadas(prev => prev.filter(e => e.tempId !== tempId));
     setAlterado(true);
+    mostrarFeedback('Embalagem removida. Custo atualizado automaticamente.');
   };
 
   const atualizarEmbalagem = (tempId: string, ingrediente_id: string) => {
@@ -246,26 +390,68 @@ export default function FichaTecnica() {
       e.tempId === tempId ? { ...e, ingrediente_id } : e
     ));
     setAlterado(true);
+    mostrarFeedback('Custo atualizado automaticamente.');
+  };
+
+  const coletarAvisosSalvar = (): AvisoSalvarFicha[] => {
+    const avisos: AvisoSalvarFicha[] = [];
+
+    if (!tempoProducaoMin || tempoProducaoMin <= 0) {
+      avisos.push({
+        titulo: 'Tempo de produção',
+        impacto: 'Sem essa informação o custo de mão de obra poderá não ser considerado.',
+      });
+    }
+
+    if (embalagensDisponiveis.length > 0 && embalagensValidas.length === 0) {
+      avisos.push({
+        titulo: 'Embalagem',
+        impacto: 'Sem embalagem o custo final do produto poderá ficar menor que o real.',
+      });
+    }
+
+    if (produtoSelecionado?.tipo === 'receita' && rendimento <= 1) {
+      avisos.push({
+        titulo: 'Quantidade produzida',
+        impacto: 'Sem essa informação o custo por unidade poderá ficar impreciso.',
+      });
+    }
+
+    if (produtoSelecionado?.tipo === 'preparo' && (!rendimento || rendimento <= 0)) {
+      avisos.push({
+        titulo: 'Quantidade produzida',
+        impacto: 'Sem essa informação o custo por unidade do insumo produzido poderá ficar impreciso.',
+      });
+    }
+
+    return avisos;
   };
 
   const handleSalvar = async () => {
     if (!produtoSelecionadoId || !produtoSelecionado) return;
 
-    const itensValidos = itens.filter((item) => item.ingrediente_id && item.quantidade > 0);
-    const embalagensValidas = embalagensSelecionadas.filter((e) => e.ingrediente_id);
+    const composicaoValidaSave = composicao.filter((item) => item.referencia_id && item.quantidade > 0);
+    const embalagensValidasSave = embalagensSelecionadas.filter((e) => e.ingrediente_id);
 
-    const todosItens = [
-      ...itensValidos.map((item) => ({
-        ingrediente_id: item.ingrediente_id,
-        quantidade: item.quantidade,
-      })),
-      ...embalagensValidas.map((e) => ({
-        ingrediente_id: e.ingrediente_id,
-        quantidade: 1,
-      })),
-    ];
+    if (composicaoValidaSave.length === 0 && embalagensValidasSave.length === 0) return;
 
-    if (todosItens.length === 0) return;
+    const avisos = coletarAvisosSalvar();
+    if (avisos.length > 0) {
+      setAvisosSalvar(avisos);
+      setDialogAvisosAberto(true);
+      return;
+    }
+
+    await executarSalvar();
+  };
+
+  const executarSalvar = async () => {
+    if (!produtoSelecionadoId || !produtoSelecionado) return;
+
+    const composicaoValidaSave = composicao.filter((item) => item.referencia_id && item.quantidade > 0);
+    const embalagensValidasSave = embalagensSelecionadas.filter((e) => e.ingrediente_id);
+
+    if (composicaoValidaSave.length === 0 && embalagensValidasSave.length === 0) return;
 
     const tempoMinutos = Math.max(0, Math.floor(Number(tempoProducaoMin) || 0));
 
@@ -273,15 +459,18 @@ export default function FichaTecnica() {
       await salvarAsync({
         produto_id: produtoSelecionadoId,
         produto: produtoSelecionado,
-        itens: todosItens,
+        composicao: composicaoValidaSave,
+        embalagens: embalagensValidasSave,
         custo_embalagem: custoEmbalagem,
         tempo_producao: tempoMinutos,
+        insumosPorId,
       });
       setAlterado(false);
+      setDialogAvisosAberto(false);
       setDialogAberto(false);
       setProdutoSelecionadoId('');
     } catch {
-      // Mantém o diálogo aberto para correção (rollback visual = estado atual do form)
+      // Mantém o diálogo aberto para correção
     }
   };
 
@@ -293,7 +482,7 @@ export default function FichaTecnica() {
   const abrirFichaSemProduto = () => {
     setModoSemProduto(true);
     setProdutoSelecionadoId('');
-    setItens([]);
+    setComposicao([]);
     setEmbalagensSelecionadas([]);
     setAlterado(false);
     setDialogAberto(true);
@@ -302,7 +491,7 @@ export default function FichaTecnica() {
   const fecharDialog = () => {
     setDialogAberto(false);
     setProdutoSelecionadoId('');
-    setItens([]);
+    setComposicao([]);
     setEmbalagensSelecionadas([]);
     setAlterado(false);
     setModoSemProduto(false);
@@ -310,22 +499,23 @@ export default function FichaTecnica() {
   };
 
   const renderFichaCard = (produto: any) => {
-    const isProduzido = produto.tipo !== 'revenda';
+    const isPreparo = produto.tipo === 'preparo';
+    const isProduzido = produto.tipo !== 'revenda' && !isPreparo;
     
     return (
       <Card 
         key={produto.id}
-        className="cursor-pointer transition-all hover:shadow-md hover:border-primary/50"
+        className="cursor-pointer transition-all hover:shadow-md border-neutral-surface-foreground/20 hover:border-neutral-surface-foreground/40"
         onClick={() => abrirFicha(produto.id)}
       >
         <CardContent className="pt-4 pb-3">
-          <div className="flex items-center justify-between">
-            <span className="font-medium truncate">{produto.nome}</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium truncate">{formatarNomeExibicao(produto.nome)}</span>
             <Badge 
               variant="outline" 
-              className={`text-xs font-normal ${isProduzido ? 'bg-success/10 text-success border-success/30' : 'bg-primary/10 text-primary border-primary/30'}`}
+              className={`text-xs font-normal shrink-0 ${isPreparo ? badgeSemantico.neutral : badgeSemantico.neutral}`}
             >
-              {isProduzido ? 'Produzido' : 'Revenda'}
+              {isPreparo ? LABEL_INSUMO_PRODUZIDO : isProduzido ? 'Produzido' : 'Revenda'}
             </Badge>
           </div>
         </CardContent>
@@ -334,7 +524,7 @@ export default function FichaTecnica() {
   };
 
   const loadingFichaDetalhe =
-    loadFichaFromApi && !!produtoSelecionadoId && fichaDetailQuery.isFetching;
+    !!produtoSelecionadoId && fichaDetailQuery.isFetching;
 
   if (loadingProdutos || loadingInsumos) {
     return (
@@ -349,11 +539,11 @@ export default function FichaTecnica() {
   if (produtosComFicha.length === 0) {
     return (
       <div className="space-y-6 animate-fade-in">
-        <h1 className="page-header">Fichas Técnicas</h1>
+        <h1 className="page-header">Ficha Técnica</h1>
         <EmptyState
           icon={Package}
           titulo="Nenhum produto para ficha técnica"
-          descricao="Cadastre produtos do tipo produzido (unitário ou receita) para poder criar fichas técnicas. Produtos de revenda não precisam de ficha."
+          descricao="Cadastre produtos do tipo produzido (unitário ou por lote) para montar fichas técnicas. Produtos de revenda não precisam de ficha técnica."
           acao={{
             label: 'Ir para Produtos',
             onClick: () => navigate('/produtos'),
@@ -366,87 +556,58 @@ export default function FichaTecnica() {
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex items-center justify-between flex-wrap gap-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-          <h1 className="page-header mb-0">Fichas Técnicas</h1>
-          {productsDataSource === 'api' && (
-            <Badge variant="outline" className="w-fit border-success/40 text-success">
-              Catálogo: API Java
-            </Badge>
-          )}
-          {productsDataSource === 'supabase' && (
-            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
-              Catálogo: Supabase
-            </Badge>
-          )}
-          {fichasApiMode && (
-            <Badge variant="outline" className="w-fit border-success/40 text-success">
-              Fichas: API Java
-            </Badge>
-          )}
-          {fichasFallbackActive && (
-            <Badge variant="outline" className="w-fit border-amber-500/40 text-amber-600">
-              Fichas: fallback Supabase
-            </Badge>
-          )}
-          {!fichasApiMode && fichasDataSource === 'supabase' && (
-            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
-              Fichas: Supabase
-            </Badge>
-          )}
-          {fichaWriteApi && (
-            <Badge variant="outline" className="w-fit border-primary/40 text-primary">
-              Save: API Java
-            </Badge>
-          )}
-          {!fichaWriteApi && (
-            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
-              Save: Supabase
-            </Badge>
-          )}
-          {isInsumosApiMode() && (
-            <Badge variant="outline" className="w-fit border-success/40 text-success">
-              Insumos: API
-            </Badge>
-          )}
-          {insumosDataSource === 'supabase' && fichaWriteApi && (
-            <Badge variant="outline" className="w-fit border-amber-500/40 text-amber-600">
-              Insumos: Supabase (ative VITE_USE_API_INSUMOS)
-            </Badge>
-          )}
+        <div>
+          <h1 className="page-header mb-0">Ficha Técnica</h1>
+          <p className="text-sm text-muted-foreground mt-1">Monte suas fichas técnicas e acompanhe o custo de produção dos seus produtos.</p>
         </div>
       </div>
 
-      {/* Seletor de Produto para criar nova ficha */}
-      <Card>
+      {resumoFichas && (
+        <p className="text-sm text-muted-foreground">{resumoFichas}</p>
+      )}
+
+      {/* Seletor de Produto para criar nova ficha técnica */}
+      <Card className="border-neutral-surface-foreground/20">
         <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <CardTitle className="text-lg">Criar ou Editar Ficha Técnica</CardTitle>
-          <Button variant="outline" size="sm" onClick={abrirFichaSemProduto}>
+          <CardTitle className="text-lg">Criar ou editar ficha técnica</CardTitle>
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-attention-surface-foreground/40 bg-background text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
+            onClick={abrirFichaSemProduto}
+          >
             <Plus size={16} className="mr-2" />
             Nova ficha técnica
           </Button>
         </CardHeader>
         <CardContent>
-          <Select value="" onValueChange={(id) => abrirFicha(id)}>
-            <SelectTrigger className="bg-background max-w-md">
-              <SelectValue placeholder="Escolha um produto" />
-            </SelectTrigger>
-            <SelectContent className="bg-popover border shadow-lg">
-              {produtosComFicha.map((produto) => {
-                const temFicha = fichas.some(f => f.produto_id === produto.id);
-                return (
-                  <SelectItem key={produto.id} value={produto.id}>
-                    <div className="flex items-center gap-2">
-                      <span>{produto.nome}</span>
-                      <Badge variant="outline" className="text-xs">
-                        {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
-                      </Badge>
-                      {temFicha && <Badge className="text-xs bg-success">✓</Badge>}
-                    </div>
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+          <SearchableSelect
+            value=""
+            onValueChange={(id) => abrirFicha(id)}
+            className="max-w-md"
+            placeholder="Buscar produto..."
+            emptyMessage="Nenhum produto encontrado."
+            options={produtosComFicha.map((produto) => {
+              const temFicha = fichas.some((f) => f.produto_id === produto.id);
+              const nome = formatarNomeExibicao(produto.nome);
+              return {
+                value: produto.id,
+                label: nome,
+                keywords: getTipoProdutoLabel(produto.tipo),
+                content: (
+                  <span className="flex items-center gap-2">
+                    <span>{nome}</span>
+                    <Badge variant="outline" className="text-xs">
+                      {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
+                    </Badge>
+                    {temFicha && (
+                      <Badge variant="outline" className={`text-xs ${badgeSemantico.positive}`}>✓</Badge>
+                    )}
+                  </span>
+                ),
+              };
+            })}
+          />
         </CardContent>
       </Card>
 
@@ -470,7 +631,7 @@ export default function FichaTecnica() {
               <div className="flex items-center gap-2 text-lg font-semibold">
                 <Cookie size={20} className="text-pink-500" />
                 <span>Doces</span>
-                <Badge className="ml-2 bg-pink-500/20 text-pink-500 border-pink-500/30">{fichasDoces.length}</Badge>
+                <Badge variant="outline" className={`ml-2 text-xs ${badgeSemantico.neutral}`}>{fichasDoces.length}</Badge>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {fichasDoces.map(renderFichaCard)}
@@ -484,7 +645,7 @@ export default function FichaTecnica() {
               <div className="flex items-center gap-2 text-lg font-semibold">
                 <Sandwich size={20} className="text-amber-500" />
                 <span>Salgados</span>
-                <Badge className="ml-2 bg-amber-500/20 text-amber-500 border-amber-500/30">{fichasSalgadas.length}</Badge>
+                <Badge variant="outline" className={`ml-2 text-xs ${badgeSemantico.neutral}`}>{fichasSalgadas.length}</Badge>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {fichasSalgadas.map(renderFichaCard)}
@@ -498,7 +659,7 @@ export default function FichaTecnica() {
               <div className="flex items-center gap-2 text-lg font-semibold">
                 <FileText size={20} className="text-muted-foreground" />
                 <span>Outros</span>
-                <Badge variant="secondary" className="ml-2">{fichasSemCategoria.length}</Badge>
+                <Badge variant="outline" className={`ml-2 text-xs ${badgeSemantico.neutral}`}>{fichasSemCategoria.length}</Badge>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {fichasSemCategoria.map(renderFichaCard)}
@@ -508,27 +669,21 @@ export default function FichaTecnica() {
         </div>
       )}
 
-      {/* Dialog de Edição da Ficha */}
-      <Dialog open={dialogAberto} onOpenChange={fecharDialog}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center justify-between">
-              <span>
-                Ficha Técnica:{' '}
-                {produtoSelecionado?.nome || tituloTemporario || 'Nova Ficha Técnica'}
-              </span>
-              <Button
-                onClick={handleSalvar}
-                disabled={!alterado || salvando || !produtoSelecionadoId}
-                size="sm"
-              >
-                <Save size={16} className="mr-2" />
-                {salvando ? 'Salvando...' : 'Salvar'}
-              </Button>
-            </DialogTitle>
+      {/* Dialog de edição da ficha técnica */}
+      <Dialog open={dialogAberto} onOpenChange={(open) => { if (!open) fecharDialog(); }}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
+          <DialogHeader className="px-6 pt-6 pb-2 shrink-0">
+            <DialogTitle>Monte sua ficha técnica</DialogTitle>
+            <DialogDescription>
+              {produtoSelecionado ? formatarNomeExibicao(produtoSelecionado.nome) : tituloTemporario || 'Selecione um produto para vincular e salvar'}
+            </DialogDescription>
           </DialogHeader>
-          
-          <div className="space-y-6 py-4">
+
+          {feedbackReceita && (
+            <p className="text-xs text-muted-foreground animate-fade-in px-6 -mt-1">{feedbackReceita}</p>
+          )}
+
+          <div className="flex-1 overflow-y-auto px-6 py-2 space-y-6">
             {loadingFichaDetalhe && (
               <div className="space-y-3">
                 <Skeleton className="h-10 w-full" />
@@ -538,18 +693,17 @@ export default function FichaTecnica() {
             )}
             {!loadingFichaDetalhe && (
             <>
-            {/* Modo sem produto: permitir nome temporário e seleção futura de produto */}
             {!produtoSelecionado && (
-              <Card className="bg-muted/20">
+              <Card className="border-neutral-surface-foreground/20 bg-neutral-surface/40">
                 <CardContent className="py-4 space-y-3">
                   <p className="text-sm text-muted-foreground">
-                    Você pode montar a ficha técnica antes de vincular a um produto. Para salvar
-                    de forma definitiva, selecione o produto quando ele estiver cadastrado.
+                    Você pode montar a ficha técnica antes de vincular a um produto. Para salvar,
+                    selecione o produto quando ele estiver cadastrado.
                   </p>
                   <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)]">
                     <div>
                       <p className="text-xs font-medium text-muted-foreground mb-1">
-                        Nome da ficha (opcional)
+                        Nome da ficha técnica (opcional)
                       </p>
                       <Input
                         placeholder="Ex: Base de Açaí 1L"
@@ -563,53 +717,373 @@ export default function FichaTecnica() {
                         <p className="text-xs font-medium text-muted-foreground mb-1">
                           Vincular a um produto
                         </p>
-                        <Select
+                        <SearchableSelect
                           value={produtoSelecionadoId}
                           onValueChange={(id) => setProdutoSelecionadoId(id)}
-                        >
-                          <SelectTrigger className="bg-background">
-                            <SelectValue placeholder="Selecione quando estiver pronto para salvar" />
-                          </SelectTrigger>
-                          <SelectContent className="bg-popover border shadow-lg">
-                            {produtosComFicha.map((produto) => (
-                              <SelectItem key={produto.id} value={produto.id}>
-                                <div className="flex items-center gap-2">
-                                  <span>{produto.nome}</span>
-                                  <Badge variant="outline" className="text-xs">
+                          placeholder="Buscar produto para vincular..."
+                          emptyMessage="Nenhum produto encontrado."
+                          options={produtosComFicha.map((produto) => {
+                            const nome = formatarNomeExibicao(produto.nome);
+                            return {
+                              value: produto.id,
+                              label: nome,
+                              keywords: getTipoProdutoLabel(produto.tipo),
+                              content: (
+                                <span className="flex items-center gap-2">
+                                  <span>{nome}</span>
+                                  <Badge variant="outline" className={`text-xs ${badgeSemantico.neutral}`}>
                                     {getTipoProdutoLabel(produto.tipo).split(' ')[0]}
                                   </Badge>
-                                </div>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                                </span>
+                              ),
+                            };
+                          })}
+                        />
                       </div>
                     )}
                   </div>
                 </CardContent>
               </Card>
             )}
-            {/* Info do Produto */}
+
             {produtoSelecionado?.tipo === 'receita' && (
-              <Card className="bg-muted/30">
+              <Card className="border-neutral-surface-foreground/20 bg-neutral-surface/40">
                 <CardContent className="py-4">
                   <div className="flex items-center gap-2 text-sm">
-                    <span className="text-muted-foreground">Esta receita rende</span>
-                    <span className="font-bold text-primary">{rendimento} unidades</span>
+                    <span className="text-muted-foreground">Esta ficha técnica rende</span>
+                    <span className="font-semibold text-neutral-surface-foreground">{rendimento} unidades</span>
                     <span className="text-muted-foreground">(configure em Produtos)</span>
                   </div>
                 </CardContent>
               </Card>
             )}
 
-            {/* Tempo de produção da receita */}
-            <Card>
+            {produtoSelecionado?.tipo === 'preparo' && (
+              <Card className="border-neutral-surface-foreground/20 bg-neutral-surface/40">
+                <CardContent className="py-4">
+                  <div className="flex items-center gap-2 text-sm flex-wrap">
+                    <Badge variant="outline" className={`text-xs ${badgeSemantico.neutral}`}>{LABEL_INSUMO_PRODUZIDO}</Badge>
+                    <span className="text-muted-foreground">Este insumo produzido rende</span>
+                    <span className="font-semibold text-neutral-surface-foreground">
+                      {rendimento} {unidadePreparoLabel(produtoSelecionado.unidade_rendimento)}
+                    </span>
+                    <span className="text-muted-foreground">(configure em Produtos)</span>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Ingredientes e Insumos Produzidos */}
+            <Card className="border-neutral-surface-foreground/20">
+              <CardHeader className="flex flex-row items-center justify-between pb-2 gap-2">
+                <CardTitle className="text-base">Ingredientes e {LABEL_INSUMOS_PRODUZIDOS}</CardTitle>
+                <div className="flex gap-2 shrink-0 flex-wrap justify-end">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="border-attention-surface-foreground/40 bg-background text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
+                    onClick={adicionarIngrediente}
+                    disabled={ingredientesPuros.length === 0}
+                  >
+                    <Plus size={16} className="mr-1" />
+                    Ingrediente
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="border-attention-surface-foreground/40 bg-background text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
+                    onClick={adicionarPreparo}
+                    disabled={preparosDisponiveis.length === 0}
+                  >
+                    <Plus size={16} className="mr-1" />
+                    {LABEL_INSUMO_PRODUZIDO}
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className={`flex items-start gap-2 p-3 rounded-lg border text-xs ${badgeSemantico.neutral}`}>
+                  <Info size={14} className="mt-0.5 shrink-0" />
+                  <span>
+                    Utilize {LABEL_INSUMOS_PRODUZIDOS.toLowerCase()} para reaproveitar preparações feitas anteriormente,
+                    como recheios, massas, caldas, molhos e cremes. Isso evita cadastrar os mesmos ingredientes diversas
+                    vezes e mantém os custos atualizados automaticamente.
+                    {' '}Para ingredientes com embalagem cadastrada, você pode informar a quantidade em gramas/ml/unidades
+                    ou diretamente em embalagens — o sistema converte automaticamente.
+                  </span>
+                </div>
+                {ingredientesPuros.length === 0 && preparosDisponiveis.length === 0 ? (
+                  <EmptyState
+                    icon={FileText}
+                    titulo="Nada para adicionar ainda"
+                    descricao={`Cadastre ingredientes ou crie ${LABEL_INSUMOS_PRODUZIDOS.toLowerCase()} em Produtos para montar esta ficha técnica.`}
+                    acao={{
+                      label: 'Ir para Produtos',
+                      onClick: () => navigate('/produtos'),
+                    }}
+                  />
+                ) : composicao.length === 0 ? (
+                  <EmptyState
+                    icon={FileText}
+                    titulo="Ficha técnica vazia"
+                    descricao={`Adicione ingredientes ou ${LABEL_INSUMOS_PRODUZIDOS.toLowerCase()} que você usa nesta produção.`}
+                    acao={{
+                      label: 'Adicionar ingrediente',
+                      onClick: adicionarIngrediente,
+                    }}
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    {composicaoComCusto.map((item) => {
+                      const itemInvalido = !item.referencia_id && item.quantidade > 0;
+                      return (
+                        <div
+                          key={item.tempId}
+                          className={`flex items-center gap-2 p-2 rounded-lg ${
+                            itemInvalido
+                              ? 'bg-critical-surface/30 border border-critical-surface-foreground/30'
+                              : 'bg-neutral-surface/40 border border-neutral-surface-foreground/15'
+                          }`}
+                        >
+                          <div className="flex-1 min-w-0 space-y-1">
+                            {item.tipo === 'preparo' && (
+                              <Badge variant="outline" className={`text-[10px] h-5 max-w-full truncate ${badgeSemantico.neutral}`}>
+                                {LABEL_INSUMO_PRODUZIDO}
+                              </Badge>
+                            )}
+                            <SearchableSelect
+                              value={item.referencia_id}
+                              onValueChange={(valor) => atualizarComposicao(item.tempId, 'referencia_id', valor)}
+                              placeholder={
+                                item.tipo === 'preparo'
+                                  ? `Buscar ${LABEL_INSUMO_PRODUZIDO.toLowerCase()}...`
+                                  : 'Buscar ingrediente...'
+                              }
+                              emptyMessage={
+                                item.tipo === 'preparo'
+                                  ? `Nenhum ${LABEL_INSUMO_PRODUZIDO.toLowerCase()} encontrado.`
+                                  : 'Nenhum ingrediente encontrado.'
+                              }
+                              options={
+                                item.tipo === 'preparo'
+                                  ? preparosDisponiveis.map((prep) => {
+                                      const nome = formatarNomeExibicao(prep.nome);
+                                      const unidade = unidadePreparoLabel(prep.unidade_rendimento);
+                                      return {
+                                        value: prep.id,
+                                        label: nome,
+                                        keywords: `${unidade} ${prep.custoUnitario}`,
+                                        content: (
+                                          <span>
+                                            {nome} ({formatarCustoUnitario(prep.custoUnitario)}/{unidade})
+                                          </span>
+                                        ),
+                                      };
+                                    })
+                                  : ingredientesPuros.map((ing) => {
+                                      const nome = formatarNomeExibicao(nomeFormularioInsumo(ing.nome));
+                                      const unidade = getUnidadeAbreviada(ing.unidade_base);
+                                      return {
+                                        value: ing.id,
+                                        label: nome,
+                                        keywords: unidade,
+                                        content: (
+                                          <span>
+                                            {nome} ({formatarCustoUnitario(Number(ing.custo_unitario))}/{unidade})
+                                          </span>
+                                        ),
+                                      };
+                                    })
+                              }
+                            />
+                          </div>
+                          <div className="flex flex-col items-end gap-0.5 shrink-0">
+                            <div className="flex items-center gap-1">
+                              <Input
+                                type="number"
+                                placeholder="Qtd"
+                                value={item.quantidade || ''}
+                                onChange={(e) => atualizarComposicao(item.tempId, 'quantidade', Number(e.target.value))}
+                                className="bg-background w-20"
+                                min={0}
+                                step="any"
+                              />
+                              {item.tipo === 'ingrediente' && item.ingrediente ? (
+                                (() => {
+                                  const opcoes = opcoesUnidadeEntradaInsumo(
+                                    item.ingrediente.unidade_base,
+                                    Number(item.ingrediente.quantidade_embalagem),
+                                  );
+                                  const unidadeAtual = item.unidadeEntrada ?? item.ingrediente.unidade_base;
+                                  if (opcoes.length > 1) {
+                                    return (
+                                      <Select
+                                        value={unidadeAtual}
+                                        onValueChange={(valor) =>
+                                          atualizarComposicao(item.tempId, 'unidade_entrada', valor)
+                                        }
+                                      >
+                                        <SelectTrigger className="h-9 w-[7.25rem] bg-background text-xs">
+                                          <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent className="bg-popover border shadow-lg z-50">
+                                          {opcoes.map((op) => (
+                                            <SelectItem key={op} value={op}>
+                                              {labelUnidadeEntrada(op)}
+                                            </SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    );
+                                  }
+                                  return (
+                                    <span className="text-xs font-medium text-muted-foreground min-w-[1.75rem]">
+                                      {item.unidade}
+                                    </span>
+                                  );
+                                })()
+                              ) : item.unidade ? (
+                                <span className="text-xs font-medium text-muted-foreground min-w-[1.75rem]">
+                                  {item.unidade}
+                                </span>
+                              ) : null}
+                            </div>
+                            {item.tipo === 'ingrediente'
+                              && item.ingrediente
+                              && item.unidadeEntrada === 'embalagem'
+                              && item.quantidade > 0 && (
+                              <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                                {hintEquivalenciaEmbalagem(
+                                  item.quantidade,
+                                  Number(item.ingrediente.quantidade_embalagem),
+                                  item.ingrediente.unidade_base,
+                                )}
+                              </span>
+                            )}
+                          </div>
+                          <BadgeSubtotal valor={item.custoTotal} />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground shrink-0"
+                            onClick={() => removerComposicao(item.tempId)}
+                            aria-label="Remover item"
+                          >
+                            <Trash2 size={16} />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Embalagens */}
+            <Card className="border-neutral-surface-foreground/20">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-base">Embalagens</CardTitle>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="border-attention-surface-foreground/40 bg-background text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
+                  onClick={adicionarEmbalagem}
+                  disabled={embalagensDisponiveis.length === 0}
+                >
+                  <Plus size={16} className="mr-2" />
+                  Adicionar
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {embalagensDisponiveis.length === 0 && (
+                  <div className={`flex items-start gap-2 p-3 rounded-lg border text-xs ${badgeSemantico.attention}`}>
+                    <Info size={14} className="mt-0.5 shrink-0" />
+                    <span>
+                      Ainda não existem embalagens cadastradas para utilizar nesta ficha técnica.
+                      Cadastre uma embalagem na área <strong>Ingredientes e Embalagens</strong> para adicioná-la aqui.
+                    </span>
+                  </div>
+                )}
+
+                {embalagensDisponiveis.length === 0 ? (
+                  <div className="text-center py-4 space-y-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="border-attention-surface-foreground/40 bg-background text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
+                      onClick={() => navigate('/ingredientes')}
+                    >
+                      <Package size={14} className="mr-2" />
+                      Cadastrar embalagem
+                    </Button>
+                  </div>
+                ) : embalagensSelecionadas.length === 0 ? (
+                  <p className="text-center py-4 text-sm text-muted-foreground">
+                    Nenhuma embalagem adicionada. Toque em Adicionar para incluir na ficha técnica.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {embalagensSelecionadas.map((emb) => {
+                      const ing = insumos.find(i => i.id === emb.ingrediente_id);
+                      const custoUnit = ing ? Number(ing.custo_unitario) : 0;
+                      const embInvalida = !emb.ingrediente_id;
+                      return (
+                        <div
+                          key={emb.tempId}
+                          className={`flex items-center gap-2 p-2 rounded-lg ${
+                            embInvalida
+                              ? 'bg-critical-surface/30 border border-critical-surface-foreground/30'
+                              : 'bg-neutral-surface/40 border border-neutral-surface-foreground/15'
+                          }`}
+                        >
+                          <div className="flex-1 min-w-0">
+                            <SearchableSelect
+                              value={emb.ingrediente_id}
+                              onValueChange={(valor) => atualizarEmbalagem(emb.tempId, valor)}
+                              placeholder="Buscar embalagem..."
+                              emptyMessage="Nenhuma embalagem encontrada."
+                              options={embalagensDisponiveis.map((e) => {
+                                const nome = formatarNomeExibicao(nomeFormularioInsumo(e.nome));
+                                return {
+                                  value: e.id,
+                                  label: nome,
+                                  content: (
+                                    <span>
+                                      {nome} — {formatarMoeda(Number(e.custo_unitario))}
+                                    </span>
+                                  ),
+                                };
+                              })}
+                            />
+                          </div>
+                          {ing && (
+                            <span className="text-xs font-medium text-muted-foreground shrink-0">1 un</span>
+                          )}
+                          <BadgeSubtotal valor={custoUnit} />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground shrink-0"
+                            onClick={() => removerEmbalagem(emb.tempId)}
+                            aria-label="Remover embalagem"
+                          >
+                            <Trash2 size={16} />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Tempo de produção */}
+            <Card className="border-neutral-surface-foreground/20">
               <CardHeader className="pb-2">
                 <CardTitle className="text-base">Tempo de produção</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
                 <p className="text-xs text-muted-foreground">
-                  Quanto tempo, em média, você leva para produzir essa receita do início ao fim.
+                  Quanto tempo, em média, você leva para produzir esta ficha técnica do início ao fim.
                 </p>
                 <div className="flex items-center gap-2 max-w-xs">
                   <Input
@@ -629,209 +1103,120 @@ export default function FichaTecnica() {
               </CardContent>
             </Card>
 
-            {/* Lista de Ingredientes */}
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-base">Ingredientes</CardTitle>
-                <Button variant="outline" size="sm" onClick={adicionarItem} disabled={ingredientesPuros.length === 0}>
-                  <Plus size={16} className="mr-2" />
-                  Adicionar
-                </Button>
-              </CardHeader>
-              <CardContent>
-                {ingredientesPuros.length === 0 ? (
-                  <EmptyState
-                    icon={FileText}
-                    titulo="Nenhum ingrediente cadastrado"
-                    descricao="Cadastre ingredientes primeiro."
-                    acao={{
-                      label: 'Cadastrar Ingredientes',
-                      onClick: () => navigate('/ingredientes'),
-                    }}
-                  />
-                ) : itens.length === 0 ? (
-                  <EmptyState
-                    icon={FileText}
-                    titulo="Nenhum ingrediente adicionado"
-                    descricao="Adicione os ingredientes usados neste produto."
-                    acao={{
-                      label: 'Adicionar Ingrediente',
-                      onClick: adicionarItem,
-                    }}
-                  />
-                ) : (
-                  <div className="space-y-3">
-                    {itensComCusto.map((item) => (
-                      <div key={item.tempId} className="flex items-center gap-2 p-2 bg-muted/30 rounded-lg">
-                        <div className="flex-1">
-                          <Select
-                            value={item.ingrediente_id}
-                            onValueChange={(valor) => atualizarItem(item.tempId, 'ingrediente_id', valor)}
-                          >
-                            <SelectTrigger className="bg-background">
-                              <SelectValue placeholder="Selecione" />
-                            </SelectTrigger>
-                            <SelectContent className="bg-popover border shadow-lg z-50 max-h-60 overflow-y-auto">
-                              {ingredientesPuros.map((ing) => (
-                                <SelectItem key={ing.id} value={ing.id}>
-                                  {ing.nome} ({formatarCustoUnitario(Number(ing.custo_unitario))}/{getUnidadeAbreviada(ing.unidade_base)})
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="w-24">
-                          <Input
-                            type="number"
-                            placeholder="Qtd"
-                            value={item.quantidade || ''}
-                            onChange={(e) => atualizarItem(item.tempId, 'quantidade', Number(e.target.value))}
-                            className="bg-background"
-                            min={0}
-                            step="any"
-                          />
-                        </div>
-                        <span className="w-20 text-right font-semibold text-destructive text-sm">
-                          {formatarMoeda(item.custoTotal)}
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive"
-                          onClick={() => removerItem(item.tempId)}
-                        >
-                          <Trash2 size={16} />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Embalagens */}
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-base">📦 Embalagens</CardTitle>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  onClick={adicionarEmbalagem} 
-                  disabled={embalagensDisponiveis.length === 0}
-                >
-                  <Plus size={16} className="mr-2" />
-                  Adicionar
-                </Button>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-start gap-2 p-3 bg-muted/30 rounded-lg text-xs text-muted-foreground">
-                  <Info size={14} className="mt-0.5 shrink-0" />
-                  <span>As embalagens precisam estar previamente cadastradas na área de <strong>Ingredientes e Embalagens → aba Embalagens</strong> para aparecerem aqui.</span>
-                </div>
-
-                {embalagensDisponiveis.length === 0 ? (
-                  <div className="text-center py-4 space-y-2">
-                    <p className="text-sm text-muted-foreground">
-                      Nenhuma embalagem cadastrada. Cadastre uma embalagem primeiro para utilizá-la na ficha técnica.
-                    </p>
-                    <Button variant="outline" size="sm" onClick={() => navigate('/ingredientes')}>
-                      <Package size={14} className="mr-2" />
-                      Cadastrar Embalagem
-                    </Button>
-                  </div>
-                ) : embalagensSelecionadas.length === 0 ? (
-                  <div className="text-center py-4 text-sm text-muted-foreground">
-                    Nenhuma embalagem adicionada. Clique em "Adicionar" para selecionar.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {embalagensSelecionadas.map((emb) => {
-                      const ing = insumos.find(i => i.id === emb.ingrediente_id);
-                      const custoUnit = ing ? Number(ing.custo_unitario) : 0;
-                      return (
-                        <div key={emb.tempId} className="flex items-center gap-2 p-2 bg-muted/30 rounded-lg">
-                          <div className="flex-1">
-                            <Select
-                              value={emb.ingrediente_id}
-                              onValueChange={(valor) => atualizarEmbalagem(emb.tempId, valor)}
-                            >
-                              <SelectTrigger className="bg-background">
-                                <SelectValue placeholder="Selecione a embalagem" />
-                              </SelectTrigger>
-                              <SelectContent className="bg-popover border shadow-lg z-50 max-h-60 overflow-y-auto">
-                                {embalagensDisponiveis.map((e) => (
-                                  <SelectItem key={e.id} value={e.id}>
-                                    {e.nome} — {formatarMoeda(Number(e.custo_unitario))}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <span className="w-20 text-right font-semibold text-destructive text-sm">
-                            {formatarMoeda(custoUnit)}
-                          </span>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive"
-                            onClick={() => removerEmbalagem(emb.tempId)}
-                          >
-                            <Trash2 size={16} />
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
             {/* Resumo */}
-            <Card>
+            <Card className="border-neutral-surface-foreground/25 shadow-sm">
               <CardHeader className="pb-2">
-                <CardTitle className="text-base">Resumo</CardTitle>
+                <CardTitle className="text-base">Resumo da ficha técnica</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Ingredientes</span>
-                  <span className="font-semibold">{formatarMoeda(custoTotalIngredientes)}</span>
+              <CardContent className="space-y-4">
+                <div className="flex justify-between items-start gap-4">
+                  <div>
+                    <p className="text-sm text-muted-foreground">Ingredientes e insumos produzidos</p>
+                    <p className="text-xs text-muted-foreground/80">{contarLabel(composicaoValida.length, 'item', 'itens')}</p>
+                  </div>
+                  <span className="font-semibold text-neutral-surface-foreground">{formatarMoeda(custoTotalComposicao)}</span>
                 </div>
-                
-                <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Embalagens ({embalagensSelecionadas.filter(e => e.ingrediente_id).length})</span>
-                  <span className="font-semibold">{formatarMoeda(custoEmbalagem)}</span>
+
+                <div className="flex justify-between items-start gap-4">
+                  <div>
+                    <p className="text-sm text-muted-foreground">Embalagens</p>
+                    <p className="text-xs text-muted-foreground/80">{contarLabel(embalagensValidas.length, 'item', 'itens')}</p>
+                  </div>
+                  <span className="font-semibold text-neutral-surface-foreground">{formatarMoeda(custoEmbalagem)}</span>
                 </div>
-                
-                <div className="flex justify-between items-center pt-2 border-t">
-                  <span className="text-muted-foreground">Total da Receita</span>
-                  <span className="font-semibold">{formatarMoeda(custoTotalReceita)}</span>
+
+                <div className="flex justify-between items-center pt-2 border-t border-neutral-surface-foreground/20">
+                  <span className="text-sm font-semibold text-foreground">Total da ficha técnica</span>
+                  <span className="text-lg font-bold text-foreground">{formatarMoeda(custoTotalReceita)}</span>
                 </div>
 
                 {tempoProducaoMin > 0 && (
                   <div className="flex justify-between items-center text-sm">
-                    <span className="text-muted-foreground">Tempo de produção (estimado)</span>
-                    <span className="font-medium">{tempoProducaoMin} min</span>
+                    <span className="text-muted-foreground">Tempo de produção</span>
+                    <span className="font-medium text-neutral-surface-foreground">{tempoProducaoMin} min</span>
                   </div>
                 )}
 
-                {rendimento > 1 && (
-                  <div className="flex justify-between items-center text-sm">
-                    <span className="text-muted-foreground">÷ Rendimento ({rendimento} un)</span>
-                    <span className="text-muted-foreground">= {formatarMoeda(custoUnitario)}/un</span>
-                  </div>
+                {composicaoValida.length === 0 && composicao.length > 0 && (
+                  <p className={`text-xs px-3 py-2 rounded-lg border ${badgeSemantico.critical}`}>
+                    Adicione pelo menos um ingrediente com quantidade para calcular o custo.
+                  </p>
                 )}
-                
-                <div className="flex justify-between items-center py-3 bg-primary/10 rounded-lg px-4">
-                  <span className="font-semibold">Custo por Unidade</span>
-                  <span className="text-xl font-bold text-primary">{formatarMoeda(custoUnitario)}</span>
+
+                <div className="rounded-xl border border-neutral-surface-foreground/30 bg-neutral-surface/50 px-4 py-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">
+                    {produtoSelecionado?.tipo === 'preparo' ? 'Custo por unidade de rendimento' : 'Custo por unidade'}
+                  </p>
+                  <p className={`text-3xl font-bold ${
+                    custoCalculadoValido ? 'text-foreground' : 'text-muted-foreground'
+                  }`}>
+                    {formatarMoeda(custoUnitario)}
+                  </p>
+                  {rendimento > 1 && produtoSelecionado?.tipo !== 'preparo' && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Rendimento: {rendimento} un — {formatarMoeda(custoTotalReceita)} ÷ {rendimento}
+                    </p>
+                  )}
                 </div>
               </CardContent>
             </Card>
             </>
             )}
           </div>
+
+          <DialogFooter className="px-6 py-4 border-t shrink-0 gap-2 sm:justify-end">
+            <Button variant="outline" onClick={fecharDialog} disabled={salvando}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleSalvar}
+              disabled={!alterado || salvando || !produtoSelecionadoId || composicaoValida.length === 0}
+            >
+              <Save size={16} className="mr-2" />
+              {salvando ? 'Salvando...' : 'Salvar ficha técnica'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={dialogAvisosAberto} onOpenChange={setDialogAvisosAberto}>
+        <AlertDialogContent className="bg-card sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Algumas informações ainda não foram preenchidas</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-4 text-sm text-muted-foreground pt-1">
+                <p>
+                  Sua ficha técnica pode ser salva normalmente. Porém algumas informações importantes ficaram em branco
+                  e isso poderá reduzir a precisão da precificação.
+                </p>
+                <ul className="space-y-3">
+                  {avisosSalvar.map((aviso) => (
+                    <li key={aviso.titulo} className="flex gap-2 text-left">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-attention-surface-foreground mt-0.5" />
+                      <div>
+                        <p className="font-medium text-foreground">{aviso.titulo}</p>
+                        <p className="text-xs">{aviso.impacto}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:gap-2">
+            <AlertDialogCancel>Voltar e preencher</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async (e) => {
+                e.preventDefault();
+                await executarSalvar();
+              }}
+              disabled={salvando}
+            >
+              {salvando ? 'Salvando...' : 'Salvar mesmo assim'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

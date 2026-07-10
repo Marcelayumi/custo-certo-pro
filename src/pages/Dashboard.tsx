@@ -1,12 +1,32 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { logApi } from '@/lib/api/config';
+import { recordDashboardFichaSavedRefetch } from '@/lib/legacy/stabilizationMetrics';
+import { FICHA_SAVED_EVENT, CONFIG_NEGOCIO_SAVED_EVENT, type FichaSavedEventDetail } from '@/lib/events/catalogEvents';
 import { useDashboard } from '@/hooks/useDashboard';
-import { Package, DollarSign, TrendingUp, AlertTriangle, TrendingDown, Percent, Info, Pencil, BarChart3, ChevronDown, ChevronUp } from 'lucide-react';
+import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
+import { diasUteisDecorridosNoMes } from '@/lib/faturamento/projecaoFaturamento';
+import {
+  AVISO_PROJECAO_PRELIMINAR,
+  SUBTITULO_PROJECAO_MENSAL,
+  exibirAvisoProjecaoPreliminar,
+} from '@/lib/faturamento/projecaoFaturamentoUi';
+import { DollarSign, TrendingUp, AlertTriangle, TrendingDown, Info, Pencil, BarChart3, ChevronDown, ChevronUp, ArrowRight, Target } from 'lucide-react';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
-import { useCustosFixos, useConfiguracoes } from '@/hooks/useCustos';
-import { useRelatorioTodosMeses, type RelatorioMensalItem } from '@/hooks/useRelatorioTodosMeses';
+import { useInsumos } from '@/hooks/useInsumos';
+import { useProductHealth } from '@/hooks/useProductHealth';
+import type { ProductHealth } from '@/lib/productHealth';
+import { useRelatorioTodosMeses } from '@/hooks/useRelatorioTodosMeses';
+import type { RelatorioMensalItem } from '@/types/relatorio';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { formatarMoeda, formatarPorcentagem } from '@/lib/formatters';
+import { DashboardBoasVindas } from '@/components/dashboard/DashboardBoasVindas';
+import { ModalComecePorAqui } from '@/components/dashboard/ModalComecePorAqui';
+import {
+  calcularPassosOnboarding,
+  dashboardVazio,
+  onboardingPendente,
+  type OnboardingDashboardInput,
+} from '@/lib/dashboard/onboardingDashboard';
+import { formatarMoeda, formatarNomeExibicao, formatarPorcentagem } from '@/lib/formatters';
 import { useNavigate } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
@@ -15,8 +35,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { format, parse } from 'date-fns';
+import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
 function num(v: string | number | undefined | null): number {
@@ -24,6 +43,29 @@ function num(v: string | number | undefined | null): number {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
+}
+
+function formatarAvisoDashboard(aviso: string): string {
+  if (aviso === 'Meta mensal ainda não configurada.') {
+    return 'Você ainda não definiu sua meta de faturamento para este mês.';
+  }
+  return aviso;
+}
+
+/**
+ * Avisos "críticos" indicam dados faltantes que distorcem números reais exibidos no dashboard
+ * (produtos ignorados no cálculo / margem não calculada). Recebem a cor de risco, não de atenção.
+ */
+function avisoEhCritico(aviso: string): boolean {
+  return /ignorad|não puderam ter a margem|nao puderam ter a margem/i.test(aviso);
+}
+
+/** Margem com uma casa; usa 2 casas quando o valor é pequeno mas diferente de zero, evitando "0,0%" enganoso. */
+function formatarMargemPrecisa(valor: number): string {
+  if (valor !== 0 && Math.abs(valor) < 0.05) {
+    return `${valor.toFixed(2)}%`;
+  }
+  return formatarPorcentagem(valor);
 }
 
 interface ProdutoAnalisado {
@@ -37,6 +79,19 @@ interface ProdutoAnalisado {
   emRisco: boolean;
 }
 
+function healthParaAnalisado(h: ProductHealth): ProdutoAnalisado {
+  return {
+    id: h.produtoId,
+    nome: h.nome,
+    tipo: h.tipo,
+    precoVenda: h.precoVenda,
+    custoProducao: h.custoProducao,
+    margemLiquida: h.margemPercentual,
+    lucroLiquido: h.lucroPorUnidade,
+    emRisco: h.status === 'CRITICAL',
+  };
+}
+
 type DialogType = 'produtos' | 'risco' | null;
 
 function DetalheRelatorioMensal({ r }: { r: RelatorioMensalItem }) {
@@ -47,9 +102,9 @@ function DetalheRelatorioMensal({ r }: { r: RelatorioMensalItem }) {
           <p className="text-xs text-muted-foreground">Faturamento Total</p>
           <p className="text-xl font-bold text-success">{formatarMoeda(r.faturamento)}</p>
         </div>
-        <div className="p-4 bg-destructive/10 rounded-lg">
+        <div className="p-4 bg-warning/10 rounded-lg">
           <p className="text-xs text-muted-foreground">Custos Fixos Totais</p>
-          <p className="text-xl font-bold text-destructive">{formatarMoeda(r.custosFixos)}</p>
+          <p className="text-xl font-bold text-warning">{formatarMoeda(r.custosFixos)}</p>
         </div>
         <div className="p-4 bg-warning/10 rounded-lg">
           <p className="text-xs text-muted-foreground">Custos Variáveis Totais</p>
@@ -142,142 +197,158 @@ export default function Dashboard() {
     dataSource: dashDataSource,
     refetch,
   } = useDashboard(mesDashboard);
+  const { diasFuncionamentoMes } = useConfiguracoesNegocio();
   const useApiKpi = dashDataSource === 'api' && !!dashApi;
 
   const {
     produtos,
     fichas,
+    fichasResumo,
     isLoading: loadingCatalog,
-    dataSource: productsDataSource,
     isOffline: productsOffline,
     errorMessage: productsErrorMessage,
     refetch: refetchProducts,
+    refetchFichas,
   } = useProductCatalog('dashboard');
-  const { totalCustosFixos, isLoading: loadingCustos } = useCustosFixos();
-  const { vendasMensais } = useConfiguracoes();
+  const { insumos, isLoading: loadingInsumos } = useInsumos();
+
+  useEffect(() => {
+    const onFichaSaved = (event: Event) => {
+      const detail = (event as CustomEvent<FichaSavedEventDetail>).detail;
+      recordDashboardFichaSavedRefetch();
+      logApi(
+        'dashboard',
+        `custocerto:ficha-saved → refetch KPIs + catálogo (save=${detail?.produtoId ?? '?'})`
+      );
+      void refetch();
+      refetchProducts();
+      refetchFichas();
+    };
+    const onConfigNegocioSaved = () => {
+      logApi('dashboard', 'custocerto:config-negocio-saved → refetch KPIs');
+      void refetch();
+    };
+    window.addEventListener(FICHA_SAVED_EVENT, onFichaSaved);
+    window.addEventListener(CONFIG_NEGOCIO_SAVED_EVENT, onConfigNegocioSaved);
+    return () => {
+      window.removeEventListener(FICHA_SAVED_EVENT, onFichaSaved);
+      window.removeEventListener(CONFIG_NEGOCIO_SAVED_EVENT, onConfigNegocioSaved);
+    };
+  }, [refetch, refetchProducts, refetchFichas]);
+
   const { relatorioPorMes, isLoading: loadingRelatorio } = useRelatorioTodosMeses();
   
   const [dialogAberto, setDialogAberto] = useState<DialogType>(null);
   const [relatoriosAberto, setRelatoriosAberto] = useState(false);
+  const [modalOnboardingAberto, setModalOnboardingAberto] = useState(false);
 
-  const custoFixoPorUnidade = vendasMensais > 0 ? totalCustosFixos / vendasMensais : 0;
-
-  const produtosAnalisados: ProdutoAnalisado[] = useMemo(() => {
-    return produtos.map(produto => {
-      let custoProducao = 0;
-      
-      if (produto.tipo === 'revenda') {
-        custoProducao = Number(produto.custo_compra || 0);
-      } else {
-        const ficha =
-          produto.fichas_tecnicas?.[0] ??
-          fichas.find((f) => f.produto_id === produto.id);
-        if (ficha) {
-          const rendimento = produto.rendimento || 1;
-          custoProducao = Number(ficha.custo_total) / rendimento;
-        }
-      }
-
-      const precoVenda = Number(produto.preco_venda);
-      
-      let taxasPercentuais = 0;
-      let taxasFixas = 0;
-      produto.produtos_taxas?.forEach(t => {
-        const taxa = t.custos_variaveis;
-        if (taxa) {
-          if (taxa.tipo === 'percentual') {
-            taxasPercentuais += Number(taxa.valor);
-          } else {
-            taxasFixas += Number(taxa.valor);
-          }
-        }
-      });
-
-      const valorTaxas = (precoVenda * taxasPercentuais / 100) + taxasFixas;
-      const lucroLiquido = precoVenda - custoProducao - valorTaxas - custoFixoPorUnidade;
-      const margemLiquida = precoVenda > 0 ? (lucroLiquido / precoVenda) * 100 : 0;
-
-      return {
-        id: produto.id,
-        nome: produto.nome,
-        tipo: produto.tipo,
-        precoVenda,
-        custoProducao,
-        margemLiquida,
-        lucroLiquido,
-        emRisco: margemLiquida < 10 || lucroLiquido < 0,
-      };
-    }).filter(p => p.custoProducao > 0);
-  }, [produtos, fichas, custoFixoPorUnidade]);
-
-  const resumo = useMemo(() => {
-    if (produtosAnalisados.length === 0) {
-      return { totalProdutos: produtos.length, analisados: 0, emRisco: 0, margemMedia: 0, custoMedio: 0, maisLucrativo: null, menosLucrativo: null };
-    }
-
-    const emRisco = produtosAnalisados.filter(p => p.emRisco).length;
-    const margemMedia = produtosAnalisados.reduce((acc, p) => acc + p.margemLiquida, 0) / produtosAnalisados.length;
-    const custoMedio = produtosAnalisados.reduce((acc, p) => acc + p.custoProducao, 0) / produtosAnalisados.length;
-    
-    const ordenadosPorLucro = [...produtosAnalisados].sort((a, b) => b.lucroLiquido - a.lucroLiquido);
-    const maisLucrativo = ordenadosPorLucro[0];
-    const menosLucrativo = ordenadosPorLucro[ordenadosPorLucro.length - 1];
-
-    return {
+  const onboardingInput = useMemo<OnboardingDashboardInput>(
+    () => ({
+      totalIngredientes: insumos.length,
       totalProdutos: produtos.length,
-      analisados: produtosAnalisados.length,
-      emRisco,
-      margemMedia,
-      custoMedio,
-      maisLucrativo,
-      menosLucrativo,
-    };
-  }, [produtosAnalisados, produtos.length]);
-
-  const produtosEmRisco = useMemo(() => 
-    produtosAnalisados.filter(p => p.emRisco),
-    [produtosAnalisados]
+      fichasResumo,
+      produtos,
+    }),
+    [insumos.length, produtos, fichasResumo],
   );
 
-  const maisLucrativoDisplay = useMemo(() => {
-    if (useApiKpi && dashApi!.produtosMaisLucrativos?.length) {
-      const p = dashApi!.produtosMaisLucrativos[0];
-      return {
-        id: p.id,
-        nome: p.nome,
-        lucroLiquido: num(p.lucroLiquido),
-        margemLiquida: num(p.margemLiquidaPercentual),
-        emRisco: false,
-      };
+  const passosOnboarding = useMemo(
+    () => calcularPassosOnboarding(onboardingInput),
+    [onboardingInput],
+  );
+
+  const exibirOnboarding = onboardingPendente(onboardingInput);
+  const exibirBoasVindas = dashboardVazio(onboardingInput);
+
+  useEffect(() => {
+    if (!loadingCatalog && !loadingInsumos && exibirOnboarding) {
+      setModalOnboardingAberto(true);
     }
-    return resumo.maisLucrativo;
-  }, [useApiKpi, dashApi, resumo.maisLucrativo]);
+  }, [loadingCatalog, loadingInsumos, exibirOnboarding]);
+
+  const { report: productHealthReport, dashboard: productHealthDashboard } = useProductHealth(
+    produtos,
+    fichas,
+    dashApi,
+    useApiKpi,
+  );
+
+  const produtosAnalisados = useMemo(
+    () =>
+      productHealthReport.itens
+        .filter((i) => i.custoDisponivel && i.precoDefinido)
+        .map(healthParaAnalisado),
+    [productHealthReport],
+  );
+
+  const produtosEmRisco = useMemo(
+    () => productHealthDashboard.produtosEmRisco.map(healthParaAnalisado),
+    [productHealthDashboard.produtosEmRisco],
+  );
+
+  const maisLucrativoDisplay = productHealthDashboard.maisLucrativo;
 
   const menosLucrativoDisplay = useMemo(() => {
-    if (useApiKpi && dashApi!.produtosEmRisco?.length) {
-      const p = dashApi!.produtosEmRisco[0];
+    const critical = productHealthDashboard.produtosEmRisco[0];
+    if (critical) {
       return {
-        id: p.id,
-        nome: p.nome,
-        lucroLiquido: num(p.lucroLiquido),
-        margemLiquida: num(p.margemLiquidaPercentual),
+        id: critical.produtoId,
+        nome: critical.nome,
+        lucroLiquido: critical.lucroPorUnidade,
+        margemLiquida: critical.margemPercentual,
         emRisco: true,
       };
     }
-    return resumo.menosLucrativo;
-  }, [useApiKpi, dashApi, resumo.menosLucrativo]);
+    const piores = [...productHealthReport.itens]
+      .filter((i) => i.custoDisponivel && i.precoDefinido)
+      .sort((a, b) => a.lucroPorUnidade - b.lucroPorUnidade);
+    const pior = piores[0];
+    if (!pior) return null;
+    return {
+      id: pior.produtoId,
+      nome: pior.nome,
+      lucroLiquido: pior.lucroPorUnidade,
+      margemLiquida: pior.margemPercentual,
+      emRisco: pior.status === 'CRITICAL',
+    };
+  }, [productHealthDashboard.produtosEmRisco, productHealthReport.itens]);
 
   const ultimoRelatorio = useMemo(() => {
     if (!relatorioPorMes || relatorioPorMes.length === 0) return null;
     return relatorioPorMes[0];
   }, [relatorioPorMes]);
 
-  const isLoading = loadingCatalog || loadingCustos || loadingDash;
+  const mostrarMenorMargem = !!(
+    menosLucrativoDisplay &&
+    maisLucrativoDisplay &&
+    maisLucrativoDisplay.produtoId !== menosLucrativoDisplay.id
+  );
 
-  const kpiTotalProdutos = useApiKpi ? dashApi!.quantidadeProdutos : resumo.totalProdutos;
-  const kpiResultadoMes = useApiKpi ? num(dashApi!.resultadoOperacional) : ultimoRelatorio?.resultado ?? 0;
-  const kpiMargemMedia = useApiKpi ? num(dashApi!.margemMediaProdutos) : resumo.margemMedia;
-  const kpiEmRisco = useApiKpi ? dashApi!.quantidadeProdutosEmRisco : resumo.emRisco;
+  const temProdutoLucrativo = !!maisLucrativoDisplay;
+
+  // Categoria semântica do card "Meta atingida": positivo quando no ritmo, atenção quando abaixo/não definida.
+  // Regra visual (não altera cálculos): "no caminho" = >= 70% do ritmo esperado para o tempo decorrido do mês.
+  const metaMensal = useApiKpi ? num(dashApi!.metaMensal) : 0;
+  const percentualMeta = useApiKpi ? num(dashApi!.percentualMeta) : 0;
+  const mesReferenciaDashboard = useMemo(() => new Date(), []);
+  const diasUteisDecorridosDashboard = useMemo(
+    () => diasUteisDecorridosNoMes(mesReferenciaDashboard, diasFuncionamentoMes),
+    [mesReferenciaDashboard, diasFuncionamentoMes],
+  );
+  const projecaoPreliminarDashboard = exibirAvisoProjecaoPreliminar(
+    mesReferenciaDashboard,
+    diasUteisDecorridosDashboard,
+  );
+  const hojeData = new Date();
+  const diasNoMes = new Date(hojeData.getFullYear(), hojeData.getMonth() + 1, 0).getDate();
+  const fracaoMesDecorrida = Math.min(1, hojeData.getDate() / diasNoMes);
+  const metaNoCaminho =
+    metaMensal > 0 && (percentualMeta >= 100 || percentualMeta >= 70 * fracaoMesDecorrida);
+
+  // KPIs do dashboard têm fallback local — não bloquear a página inteira na API Java.
+  const isLoading = loadingCatalog || loadingInsumos;
+
+  const kpiEmRisco = productHealthDashboard.quantidadeEmRisco;
 
   if (isLoading) {
     return (
@@ -291,46 +362,32 @@ export default function Dashboard() {
     );
   }
 
-  if (produtos.length === 0) {
+  if (exibirBoasVindas) {
     return (
-      <div className="space-y-6">
-        <h1 className="page-header">Dashboard</h1>
-        <EmptyState
-          icon={Package}
-          titulo="Comece cadastrando seus produtos"
-          descricao="Para ver o resumo de custos e lucros, primeiro cadastre seus ingredientes e produtos."
-          acao={{
-            label: 'Cadastrar Ingredientes',
-            onClick: () => navigate('/ingredientes'),
-          }}
+      <>
+        <div className="space-y-4">
+          <h1 className="text-2xl font-bold text-foreground mb-2">Dashboard</h1>
+          <DashboardBoasVindas
+            passos={passosOnboarding}
+            onCadastrarIngredientes={() => navigate('/ingredientes')}
+          />
+        </div>
+        <ModalComecePorAqui
+          aberto={modalOnboardingAberto}
+          onAbertoChange={setModalOnboardingAberto}
         />
-      </div>
+      </>
     );
   }
 
   return (
     <TooltipProvider>
-      <div className="space-y-6 animate-fade-in">
+      <div className="space-y-6 animate-fade-in pb-16">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <h1 className="page-header mb-0">Dashboard</h1>
-          {dashDataSource === 'api' && (
-            <Badge variant="outline" className="w-fit border-success/40 text-success">
-              KPIs financeiros: API Java
-            </Badge>
-          )}
           {dashDataSource === 'fallback' && !loadingDash && (
             <Badge variant="outline" className="w-fit border-warning/50 text-warning">
-              KPIs financeiros: cálculo local (Supabase)
-            </Badge>
-          )}
-          {productsDataSource === 'api' && (
-            <Badge variant="outline" className="w-fit border-success/40 text-success">
-              Catálogo produtos: API Java
-            </Badge>
-          )}
-          {productsDataSource === 'supabase' && (
-            <Badge variant="outline" className="w-fit border-muted-foreground/40 text-muted-foreground">
-              Catálogo produtos: Supabase
+              KPIs financeiros: cálculo local
             </Badge>
           )}
         </div>
@@ -347,31 +404,6 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Orientação inicial — ordem ideal de uso */}
-        <Collapsible defaultOpen={false}>
-          <Alert className="bg-muted/30 border-muted">
-            <Info className="h-4 w-4" />
-            <AlertDescription>
-              <div>
-                <CollapsibleTrigger asChild>
-                  <button type="button" className="font-medium text-sm text-left hover:underline cursor-pointer">
-                    Ordem ideal para começar no app
-                  </button>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <ol className="list-decimal list-inside text-sm text-muted-foreground mt-2 space-y-1">
-                    <li>Cadastrar ingredientes e embalagens</li>
-                    <li>Cadastrar produtos</li>
-                    <li>Criar fichas técnicas dos produtos produzidos</li>
-                    <li>Lançar custos fixos e variáveis</li>
-                    <li>Acompanhar metas e relatórios</li>
-                  </ol>
-                </CollapsibleContent>
-              </div>
-            </AlertDescription>
-          </Alert>
-        </Collapsible>
-
         {isOffline && (
           <Alert variant="destructive" className="border-destructive/50">
             <AlertTriangle className="h-4 w-4" />
@@ -387,194 +419,154 @@ export default function Dashboard() {
           </Alert>
         )}
 
-        {useApiKpi && dashApi!.avisos.length > 0 && (
-          <Alert className="bg-amber-500/10 border-amber-500/30">
-            <Info className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+        {useApiKpi && dashApi!.avisos.some(avisoEhCritico) && (
+          <Alert className="bg-background border-critical-surface-foreground/30">
+            <AlertTriangle className="h-4 w-4 text-critical-surface-foreground" />
             <AlertDescription>
-              <ul className="list-disc list-inside text-sm text-muted-foreground space-y-0.5">
-                {dashApi!.avisos.map((a) => (
-                  <li key={a}>{a}</li>
+              <ul className="list-disc list-inside text-sm text-critical-surface-foreground space-y-0.5">
+                {dashApi!.avisos.filter(avisoEhCritico).map((a) => (
+                  <li key={a}>{formatarAvisoDashboard(a)}</li>
                 ))}
               </ul>
             </AlertDescription>
           </Alert>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card 
-            className="cursor-pointer transition-all hover:border-primary/50 hover:shadow-md"
-            onClick={() => setDialogAberto('produtos')}
-          >
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10">
-                  <Package className="text-primary" size={20} />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Total de Produtos</p>
-                  <p className="text-2xl font-bold">{kpiTotalProdutos}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
 
-          {useApiKpi || ultimoRelatorio ? (
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center gap-3">
-                  <div className={`p-2 rounded-lg ${kpiResultadoMes >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
-                    <DollarSign className={kpiResultadoMes >= 0 ? 'text-success' : 'text-destructive'} size={20} />
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Resultado do mês</p>
-                    <p className={`text-2xl font-bold ${kpiResultadoMes >= 0 ? 'text-success' : 'text-destructive'}`}>
-                      {formatarMoeda(kpiResultadoMes)}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground leading-tight">
-                      Referente a{' '}
-                      {useApiKpi
-                        ? format(parse(`${dashApi!.mes}-01`, 'yyyy-MM-dd', new Date()), 'MMMM yyyy', { locale: ptBR })
-                        : format(ultimoRelatorio!.mes, 'MMMM yyyy', { locale: ptBR })}
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-destructive/10">
-                    <DollarSign className="text-destructive" size={20} />
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Custo Médio</p>
-                    <p className="text-2xl font-bold">{formatarMoeda(resumo.custoMedio)}</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Card Margem Média com subtítulo */}
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-success/10">
-                  <Percent className="text-success" size={20} />
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center gap-1">
-                    <p className="text-sm text-muted-foreground">Margem Média</p>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Info size={14} className="text-muted-foreground cursor-help" />
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-xs">
-                        <p>
-                          Em média, quanto sobra de lucro a cada R$ 1,00 vendido, já considerando os custos fixos e variáveis.
-                          Não é a margem de um produto específico, e sim do conjunto.
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-                  <p className="text-2xl font-bold">{formatarPorcentagem(kpiMargemMedia)}</p>
-                  <p className="text-[10px] text-muted-foreground leading-tight">
-                    Visão geral da margem do seu negócio
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Card Em Risco com texto educativo */}
-          <Card 
-            className={`cursor-pointer transition-all hover:shadow-md ${kpiEmRisco > 0 ? 'border-destructive/50 hover:border-destructive' : 'hover:border-primary/50'}`}
-            onClick={() => kpiEmRisco > 0 && setDialogAberto('risco')}
-          >
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className={`p-2 rounded-lg ${kpiEmRisco > 0 ? 'bg-destructive/20' : 'bg-muted'}`}>
-                  <AlertTriangle className={kpiEmRisco > 0 ? 'text-destructive' : 'text-muted-foreground'} size={20} />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Em Risco</p>
-                  <p className="text-2xl font-bold">{kpiEmRisco} produtos</p>
-                  <p className="text-[10px] text-muted-foreground leading-tight">
-                    Preço abaixo do custo fixo médio ou margem líquida inferior a 10%
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Tooltip sobre margens */}
-        <Alert className="bg-muted/30 border-muted">
-          <Info className="h-4 w-4" />
-          <AlertDescription className="text-xs text-muted-foreground space-y-2">
-            <p>
-              As margens exibidas consideram o custo fixo médio por unidade, calculado a partir da média mensal de vendas.
-              Produtos de baixo valor podem parecer negativos isoladamente, mas o equilíbrio costuma acontecer no volume total e no mix de vendas.
-            </p>
-            {useApiKpi && (
-              <p className="flex flex-wrap gap-x-3 gap-y-1 pt-1 border-t border-muted/50">
-                <span className="font-medium text-foreground/80">Dados do mês (API):</span>
-                <span>Faturamento: {formatarMoeda(num(dashApi!.faturamentoTotal))}</span>
-                <span>Meta: {formatarMoeda(num(dashApi!.metaMensal))}</span>
-                <span>% meta: {formatarPorcentagem(num(dashApi!.percentualMeta))}</span>
-                <span>Projeção: {formatarMoeda(num(dashApi!.projecaoFaturamento))}</span>
-                <span>Custos fixos (efetivos): {formatarMoeda(num(dashApi!.totalCustosFixosEfetivos))}</span>
-                <span>Despesas variáveis: {formatarMoeda(num(dashApi!.totalDespesasVariaveis))}</span>
-                <span>Margem operacional: {formatarPorcentagem(num(dashApi!.margemOperacionalPercentual))}</span>
-              </p>
-            )}
-          </AlertDescription>
-        </Alert>
-
-        {/* Bloco de orientação prática */}
-        <Card className="bg-muted/40 border-dashed">
-          <CardContent className="py-3">
-            <p className="text-xs text-muted-foreground">
-              {produtosEmRisco.length > 0 && ultimoRelatorio && ultimoRelatorio.resultado < 0 && (
-                <>Seu mês está no vermelho e há {produtosEmRisco.length} produto(s) em risco. Comece revisando preços e custos na tela de precificação.</>
-              )}
-              {(!ultimoRelatorio || ultimoRelatorio.resultado >= 0) && produtosEmRisco.length > 0 && (
-                <>Você tem {kpiEmRisco > 0 ? kpiEmRisco : produtosEmRisco.length} produto(s) com risco de prejuízo. Vale revisar preços ou reduzir custos desses itens.</>
-              )}
-              {ultimoRelatorio && ultimoRelatorio.resultado < 0 && produtosEmRisco.length === 0 && (
-                <>O resultado do mês está negativo. Veja se é possível cortar alguns custos fixos/variáveis e ajustar preços de produtos com menor margem.</>
-              )}
-              {(!ultimoRelatorio || ultimoRelatorio.resultado >= 0) && produtosEmRisco.length === 0 && maisLucrativoDisplay && (
-                <>Seu produto mais lucrativo hoje é "{maisLucrativoDisplay.nome}". Considere priorizar as vendas dele e de itens com margem parecida.</>
-              )}
-              {!ultimoRelatorio && produtosEmRisco.length === 0 && !maisLucrativoDisplay && (
-                <>Use os dados acima como guia para ajustar custos, preços e foco de vendas ao longo do mês.</>
-              )}
-            </p>
-          </CardContent>
-        </Card>
-
-        {/* Link para ajustar média de vendas */}
-        <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-primary"
-          onClick={() => navigate('/custos')}
-        >
-          <Pencil size={14} className="mr-2" />
-          Ajustar média de vendas usada nos cálculos
-        </Button>
-        {useApiKpi && (
-          <Button variant="ghost" size="sm" className="text-muted-foreground" type="button" onClick={() => refetch()}>
-            Atualizar dados do servidor
-          </Button>
+        {useApiKpi && dashApi!.avisos.some((a) => !avisoEhCritico(a)) && (
+          <Alert className="bg-attention-surface border-attention-surface-foreground/30">
+            <Info className="h-4 w-4 text-attention-surface-foreground" />
+            <AlertDescription>
+              <ul className="list-disc list-inside text-sm text-muted-foreground space-y-0.5">
+                {dashApi!.avisos.filter((a) => !avisoEhCritico(a)).map((a) => (
+                  <li key={a}>{formatarAvisoDashboard(a)}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
         )}
-        </div>
+
+        {/* Resumo executivo — as 3 perguntas principais do empreendedor */}
+        {useApiKpi && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Card className="bg-gradient-to-br from-success/20 to-success/5 border-success/30">
+              <CardContent className="pt-6">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 rounded-xl bg-success/20 shrink-0">
+                    <DollarSign className="text-success" size={24} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm text-muted-foreground">Faturamento Atual</p>
+                    <p className="text-3xl font-bold text-success">{formatarMoeda(num(dashApi!.faturamentoTotal))}</p>
+                    <p className="text-xs text-muted-foreground leading-tight mt-1">
+                      Acumulado neste mês.
+                    </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card
+              className={
+                metaNoCaminho
+                  ? 'bg-gradient-to-br from-success/20 to-success/5 border-success/30'
+                  : 'bg-attention-surface border-attention-surface-foreground/30'
+              }
+            >
+              <CardContent className="pt-6">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`p-3 rounded-xl shrink-0 ${metaNoCaminho ? 'bg-success/20' : 'bg-attention-surface-foreground/15'}`}
+                  >
+                    <Target className={metaNoCaminho ? 'text-success' : 'text-attention-surface-foreground'} size={24} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm text-muted-foreground">Meta atingida</p>
+                    <p className={`text-3xl font-bold ${metaNoCaminho ? 'text-success' : 'text-attention-surface-foreground'}`}>
+                      {formatarPorcentagem(percentualMeta)}
+                    </p>
+                    <p className="text-xs text-muted-foreground leading-tight mt-1">
+                      {metaMensal <= 0
+                        ? 'Defina sua meta em Metas & Crescimento.'
+                        : percentualMeta >= 100
+                          ? 'Você já alcançou toda a sua meta.'
+                          : `Faltam ${formatarMoeda(num(dashApi!.faltaParaMeta))} para atingir sua meta.`}
+                    </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-neutral-surface border-neutral-surface-foreground/30">
+              <CardContent className="pt-6">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 rounded-xl bg-neutral-surface-foreground/15 shrink-0">
+                    <TrendingUp className="text-neutral-surface-foreground" size={24} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm text-muted-foreground">Projeção Mensal</p>
+                    <p className="text-3xl font-bold text-neutral-surface-foreground">{formatarMoeda(num(dashApi!.projecaoFaturamento))}</p>
+                    <p className="text-xs text-muted-foreground leading-tight mt-1">
+                      {SUBTITULO_PROJECAO_MENSAL}
+                    </p>
+                    {projecaoPreliminarDashboard && (
+                      <p className="text-xs text-attention-surface-foreground leading-tight mt-1">
+                        {AVISO_PROJECAO_PRELIMINAR}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* Card de recomendação: revisar média de vendas */}
+        {useApiKpi && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-lg border border-attention-surface-foreground/30 bg-attention-surface px-4 py-3">
+            <div className="flex items-start gap-3 flex-1">
+              <div className="p-1.5 rounded-lg bg-attention-surface-foreground/15 text-attention-surface-foreground shrink-0">
+                <Pencil size={16} />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-foreground">Revisar média de vendas</p>
+                <p className="text-xs text-muted-foreground">
+                  Atualize a média utilizada nos cálculos para manter as projeções do Dashboard mais próximas da realidade.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 border-attention-surface-foreground/40 bg-background text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
+              onClick={() => navigate('/custos')}
+            >
+              Revisar agora
+            </Button>
+          </div>
+        )}
+
+        {/* Bloco de orientação prática (situações sem risco) */}
+        {produtosEmRisco.length === 0 && (
+          <Card className="bg-muted/40 border-dashed">
+            <CardContent className="py-3">
+              <p className="text-xs text-muted-foreground">
+                {ultimoRelatorio && ultimoRelatorio.resultado < 0 && (
+                  <>O resultado do mês está negativo. Veja se é possível cortar alguns custos fixos/variáveis e ajustar preços de produtos com menor margem.</>
+                )}
+                {(!ultimoRelatorio || ultimoRelatorio.resultado >= 0) && maisLucrativoDisplay && (
+                  <>Seu produto mais lucrativo hoje é &quot;{formatarNomeExibicao(maisLucrativoDisplay.nome)}&quot;. Considere priorizar as vendas dele e de itens com margem parecida.</>
+                )}
+                {!ultimoRelatorio && !maisLucrativoDisplay && (
+                  <>Use os dados acima como guia para ajustar custos, preços e foco de vendas ao longo do mês.</>
+                )}
+              </p>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Destaques */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {maisLucrativoDisplay && (
+        <div className={`grid gap-6 ${mostrarMenorMargem ? 'lg:grid-cols-2' : 'grid-cols-1'}`}>
+          {temProdutoLucrativo ? (
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
@@ -583,20 +575,52 @@ export default function Dashboard() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex justify-between items-center">
-                  <div>
-                    <p className="font-semibold text-lg">{maisLucrativoDisplay.nome}</p>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-lg truncate">{formatarNomeExibicao(maisLucrativoDisplay!.nome)}</p>
                     <p className="text-sm text-muted-foreground">
-                      Lucro: {formatarMoeda(maisLucrativoDisplay.lucroLiquido)} ({formatarPorcentagem(maisLucrativoDisplay.margemLiquida)})
+                      Este é o item que mais contribui para o seu lucro hoje.
                     </p>
                   </div>
-                  <Badge className="bg-success">{formatarMoeda(maisLucrativoDisplay.lucroLiquido)}/un</Badge>
+                  <div className="flex items-center gap-6 shrink-0">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Lucro por unidade</p>
+                      <p className="text-lg font-bold text-success">{formatarMoeda(maisLucrativoDisplay!.lucroPorUnidade)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Margem</p>
+                      <p className="text-lg font-bold text-success">{formatarMargemPrecisa(maisLucrativoDisplay!.margemPercentual)}</p>
+                    </div>
+                  </div>
                 </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="border-dashed">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2 text-muted-foreground">
+                  <TrendingUp size={18} />
+                  Produto Mais Lucrativo
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  Ainda não encontramos um produto com lucro positivo por unidade. Isso costuma acontecer quando o preço de venda está abaixo dos custos ou ainda não foi definido.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="border-attention-surface-foreground/40 bg-attention-surface text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
+                  onClick={() => navigate('/precificacao')}
+                >
+                  Revisar preços dos produtos
+                  <ArrowRight size={14} className="ml-1.5" />
+                </Button>
               </CardContent>
             </Card>
           )}
 
-          {menosLucrativoDisplay && maisLucrativoDisplay?.id !== menosLucrativoDisplay?.id && (
+          {mostrarMenorMargem && (
             <Card className={menosLucrativoDisplay.emRisco ? 'border-destructive/50' : ''}>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
@@ -607,7 +631,7 @@ export default function Dashboard() {
               <CardContent>
                 <div className="flex justify-between items-center">
                   <div>
-                    <p className="font-semibold text-lg">{menosLucrativoDisplay.nome}</p>
+                    <p className="font-semibold text-lg">{formatarNomeExibicao(menosLucrativoDisplay.nome)}</p>
                     <p className="text-sm text-muted-foreground">
                       Lucro: {formatarMoeda(menosLucrativoDisplay.lucroLiquido)} ({formatarPorcentagem(menosLucrativoDisplay.margemLiquida)})
                     </p>
@@ -630,6 +654,41 @@ export default function Dashboard() {
             </Card>
           )}
         </div>
+
+        {/* Produtos em risco — problema específico + orientação (complementa o indicador "Em Risco") */}
+        {produtosEmRisco.length > 0 && (
+          <Card className="border-destructive/30">
+            <CardContent className="pt-6">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className="flex items-start gap-3 flex-1">
+                  <div className="p-2 rounded-lg bg-destructive/10 text-destructive shrink-0">
+                    <AlertTriangle size={20} />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-destructive">Produtos com risco de prejuízo</p>
+                    <p className="text-sm text-foreground/80 mt-0.5">
+                      {(kpiEmRisco > 0 ? kpiEmRisco : produtosEmRisco.length) === 1
+                        ? 'Encontramos 1 produto que pode estar reduzindo o lucro do seu negócio.'
+                        : `Encontramos ${kpiEmRisco > 0 ? kpiEmRisco : produtosEmRisco.length} produtos que podem estar reduzindo o lucro do seu negócio.`}
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Vale revisar o preço antes que afete seus resultados.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => setDialogAberto('risco')}
+                >
+                  Ver produtos em risco
+                  <ArrowRight size={14} className="ml-1.5" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Dialog: Todos os Produtos */}
         <Dialog open={dialogAberto === 'produtos'} onOpenChange={() => setDialogAberto(null)}>
@@ -659,7 +718,7 @@ export default function Dashboard() {
                     >
                       <td className="py-2">
                         <div className="flex items-center gap-2">
-                          <span>{produto.nome}</span>
+                          <span>{formatarNomeExibicao(produto.nome)}</span>
                           {produto.emRisco && (
                             <>
                               <AlertTriangle className="text-destructive" size={14} />
@@ -670,7 +729,7 @@ export default function Dashboard() {
                           )}
                         </div>
                       </td>
-                      <td className="text-right py-2 text-destructive">{formatarMoeda(produto.custoProducao)}</td>
+                      <td className="text-right py-2 text-warning">{formatarMoeda(produto.custoProducao)}</td>
                       <td className="text-right py-2">{formatarMoeda(produto.precoVenda)}</td>
                       <td className={`text-right py-2 font-medium ${produto.lucroLiquido >= 0 ? 'text-success' : 'text-destructive'}`}>
                         {formatarMoeda(produto.lucroLiquido)}
@@ -701,13 +760,13 @@ export default function Dashboard() {
               </DialogTitle>
             </DialogHeader>
             <p className="text-sm text-muted-foreground mb-4">
-              Estes produtos têm preço abaixo do custo fixo médio ou margem líquida inferior a 10%. Revise os preços ou reduza os custos de produção.
+              Estes produtos têm margem líquida inferior a 10% ou lucro negativo por unidade. Revise os preços ou reduza os custos de produção.
             </p>
             <div className="space-y-3">
               {produtosEmRisco.map(produto => (
                 <div key={produto.id} className="flex items-center justify-between p-3 bg-destructive/5 rounded-lg border border-destructive/20">
                   <div>
-                    <p className="font-medium">{produto.nome}</p>
+                    <p className="font-medium">{formatarNomeExibicao(produto.nome)}</p>
                     <p className="text-sm text-muted-foreground">
                       Custo: {formatarMoeda(produto.custoProducao)} | Venda: {formatarMoeda(produto.precoVenda)}
                     </p>
@@ -755,15 +814,14 @@ export default function Dashboard() {
                     {relatorioPorMes.map((r) => (
                       <AccordionItem key={r.mesKey} value={r.mesKey}>
                         <AccordionTrigger className="hover:no-underline">
-                          <div className="flex items-center gap-3 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-medium capitalize">
                               {format(r.mes, 'MMMM yyyy', { locale: ptBR })}
                             </span>
-                            <span className="text-sm text-muted-foreground">
-                              Faturamento: {formatarMoeda(r.faturamento)}
-                            </span>
-                            <span className={`text-sm font-medium ${r.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
-                              {r.resultado >= 0 ? 'Lucro' : 'Prejuízo'}: {formatarMoeda(r.resultado)}
+                            <span
+                              className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${r.resultado >= 0 ? 'bg-success/15 text-success' : 'bg-destructive/15 text-destructive'}`}
+                            >
+                              {r.resultado >= 0 ? 'Lucro' : 'Prejuízo'}
                             </span>
                           </div>
                         </AccordionTrigger>
@@ -779,6 +837,12 @@ export default function Dashboard() {
           </Card>
         )}
       </div>
+      {exibirOnboarding && (
+        <ModalComecePorAqui
+          aberto={modalOnboardingAberto}
+          onAbertoChange={setModalOnboardingAberto}
+        />
+      )}
     </TooltipProvider>
   );
 }

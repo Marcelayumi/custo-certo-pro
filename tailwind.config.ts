@@ -43,6 +43,22 @@ export default {
           DEFAULT: "hsl(var(--warning))",
           foreground: "hsl(var(--warning-foreground))",
         },
+        "neutral-surface": {
+          DEFAULT: "hsl(var(--neutral-surface))",
+          foreground: "hsl(var(--neutral-surface-foreground))",
+        },
+        "positive-surface": {
+          DEFAULT: "hsl(var(--positive-surface))",
+          foreground: "hsl(var(--positive-surface-foreground))",
+        },
+        "attention-surface": {
+          DEFAULT: "hsl(var(--attention-surface))",
+          foreground: "hsl(var(--attention-surface-foreground))",
+        },
+        "critical-surface": {
+          DEFAULT: "hsl(var(--critical-surface))",
+          foreground: "hsl(var(--critical-surface-foreground))",
+        },
         muted: {
           DEFAULT: "hsl(var(--muted))",
           foreground: "hsl(var(--muted-foreground))",

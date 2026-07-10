@@ -22,17 +22,20 @@ public class FichaTecnicaListService {
     private final FichaTecnicaJpaRepository fichaTecnicaJpaRepository;
     private final FichaTecnicaItemJpaRepository fichaTecnicaItemJpaRepository;
     private final TechnicalSheetCostCalculator technicalSheetCostCalculator;
+    private final FichaTecnicaComposicaoCostService composicaoCostService;
 
     public FichaTecnicaListService(
             MvpNegocioResolver mvpNegocioResolver,
             FichaTecnicaJpaRepository fichaTecnicaJpaRepository,
             FichaTecnicaItemJpaRepository fichaTecnicaItemJpaRepository,
-            TechnicalSheetCostCalculator technicalSheetCostCalculator
+            TechnicalSheetCostCalculator technicalSheetCostCalculator,
+            FichaTecnicaComposicaoCostService composicaoCostService
     ) {
         this.mvpNegocioResolver = mvpNegocioResolver;
         this.fichaTecnicaJpaRepository = fichaTecnicaJpaRepository;
         this.fichaTecnicaItemJpaRepository = fichaTecnicaItemJpaRepository;
         this.technicalSheetCostCalculator = technicalSheetCostCalculator;
+        this.composicaoCostService = composicaoCostService;
     }
 
     @Transactional(readOnly = true)
@@ -46,18 +49,19 @@ public class FichaTecnicaListService {
                         .collect(Collectors.toMap(FichaTecnicaItemStatsProjection::getFichaTecnicaId, s -> s));
 
         return fichas.stream()
-                .map(f -> toListItem(f, statsPorFicha.get(f.getId())))
+                .map(f -> toListItem(f, statsPorFicha.get(f.getId()), negocioId))
                 .toList();
     }
 
     private FichaTecnicaListItemResponse toListItem(
             FichaTecnicaEntity ficha,
-            FichaTecnicaItemStatsProjection stats
+            FichaTecnicaItemStatsProjection stats,
+            UUID negocioId
     ) {
         ProdutoEntity produto = ficha.getProduto();
         long quantidadeItens = stats != null ? stats.getQuantidadeItens() : 0L;
         boolean possuiEmbalagem = stats != null && stats.getQuantidadeEmbalagem() > 0L;
-        BigDecimal custoTotal = ficha.getCustoTotalMateriais();
+        BigDecimal custoTotal = composicaoCostService.calcularCustoTotalMateriais(ficha, negocioId);
         BigDecimal custoUnitario = technicalSheetCostCalculator.custoUnitarioProducao(
                 custoTotal,
                 produto.getRendimento()
