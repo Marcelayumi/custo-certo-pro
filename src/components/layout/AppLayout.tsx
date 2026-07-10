@@ -28,7 +28,7 @@ const menuItems = [
   { to: '/custos', icon: Settings, label: 'Custos Fixos e Variáveis' },
   { to: '/precificacao', icon: Calculator, label: 'Precificar Produto' },
   { to: '/metas', icon: Target, label: 'Metas & Crescimento' },
-  { to: '/relatorios', icon: BarChart3, label: 'Relatórios Mensais' },
+  { to: '/relatorios', icon: BarChart3, label: 'Central de Relatórios' },
 ];
 
 export function AppLayout() {
