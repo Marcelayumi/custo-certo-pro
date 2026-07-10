@@ -1,11 +1,13 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Plus, Trash2, FileText, Save, Package, Search, Cookie, Sandwich, Info, AlertTriangle } from 'lucide-react';
-import { ExpandableProductSection } from '@/components/ui/ExpandableProductSection';
+import { Plus, Trash2, FileText, Save, Package, Search, Info, AlertTriangle, Pencil } from 'lucide-react';
+import { SecaoCategoriaFicha } from '@/components/ui/SecaoCategoriaFicha';
 import { useFichaTecnicaDetail } from '@/hooks/useFichaTecnicaDetail';
 import { useFichaTecnicaSave } from '@/hooks/useFichaTecnicaSave';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
+import type { FichaLegado } from '@/hooks/useTechnicalSheets';
 import { useInsumos, isEmbalagemInsumo, nomeFormularioInsumo } from '@/hooks/useInsumos';
 import { custoUnitarioDaFicha, fichaDetailParaFormulario, type FichaFormComposicao } from '@/lib/api/fichaTecnicaMappers';
+import type { ProdutoListItem } from '@/lib/api/productMappers';
 import {
   hintEquivalenciaEmbalagem,
   labelUnidadeEntrada,
@@ -25,6 +27,8 @@ import { formatarMoeda, formatarCustoUnitario, formatarNomeExibicao, getUnidadeA
 import { useNavigate } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   AlertDialog,
@@ -51,6 +55,26 @@ const badgeSemantico = {
 
 function contarLabel(qtd: number, singular: string, plural: string): string {
   return qtd === 1 ? `1 ${singular}` : `${qtd} ${plural}`;
+}
+
+type FiltroFicha = 'todos' | 'com-ficha' | 'sem-ficha';
+
+type ProdutoPainelFicha = ProdutoListItem & {
+  ficha?: FichaLegado;
+  temFicha: boolean;
+};
+
+function labelCategoria(categoria: ProdutoListItem['categoria']): string | null {
+  if (categoria === 'doce') return 'Doce';
+  if (categoria === 'salgado') return 'Salgado';
+  return null;
+}
+
+function ordenarPendentesPrimeiro<T extends { temFicha: boolean; nome: string }>(lista: T[]): T[] {
+  return [...lista].sort((a, b) => {
+    if (a.temFicha !== b.temFicha) return a.temFicha ? 1 : -1;
+    return a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' });
+  });
 }
 
 function BadgeSubtotal({ valor }: { valor: number }) {
@@ -99,6 +123,7 @@ export default function FichaTecnica() {
   const [feedbackReceita, setFeedbackReceita] = useState<string | null>(null);
   const [dialogAvisosAberto, setDialogAvisosAberto] = useState(false);
   const [avisosSalvar, setAvisosSalvar] = useState<AvisoSalvarFicha[]>([]);
+  const [filtroFicha, setFiltroFicha] = useState<FiltroFicha>('todos');
 
   useEffect(() => {
     if (!feedbackReceita) return;
@@ -139,36 +164,55 @@ export default function FichaTecnica() {
       });
   }, [produtos, fichasResumo, produtoSelecionadoId]);
 
-  // Filtrar produtos que precisam de ficha técnica (inclui preparos)
-  const produtosComFicha = useMemo(() => 
-    produtos.filter(p => p.tipo !== 'revenda'),
-    [produtos]
+  const produtosElegiveisFicha = useMemo(
+    () => produtos.filter((p) => p.tipo !== 'revenda'),
+    [produtos],
   );
 
-  // Produtos com ficha técnica cadastrada
-  const produtosComFichaCadastrada = useMemo(() => 
-    produtosComFicha.filter(p => fichas.some(f => f.produto_id === p.id)),
-    [produtosComFicha, fichas]
+  const produtosPainel = useMemo<ProdutoPainelFicha[]>(
+    () =>
+      produtosElegiveisFicha.map((produto) => {
+        const ficha = fichas.find((item) => item.produto_id === produto.id);
+        return {
+          ...produto,
+          ficha,
+          temFicha: !!ficha,
+        };
+      }),
+    [produtosElegiveisFicha, fichas],
   );
 
-  // Separar por categoria
-  const { fichasDoces, fichasSalgadas, fichasSemCategoria } = useMemo(() => {
-    const comFicha = produtosComFichaCadastrada.map(p => ({
-      ...p,
-      ficha: fichas.find(f => f.produto_id === p.id)!,
-    }));
-    
+  const { fichasDoces, fichasSalgadas, fichasPreparo, fichasOutros } = useMemo(() => {
     const termo = busca.toLowerCase().trim();
-    const filtrados = termo 
-      ? comFicha.filter(p => p.nome.toLowerCase().includes(termo))
-      : comFicha;
-    
+    const porBusca = termo
+      ? produtosPainel.filter((p) => p.nome.toLowerCase().includes(termo))
+      : produtosPainel;
+    const filtrados = porBusca.filter((produto) => {
+      if (filtroFicha === 'com-ficha') return produto.temFicha;
+      if (filtroFicha === 'sem-ficha') return !produto.temFicha;
+      return true;
+    });
+
     return {
-      fichasDoces: filtrados.filter(p => (p as any).categoria === 'doce'),
-      fichasSalgadas: filtrados.filter(p => (p as any).categoria === 'salgado'),
-      fichasSemCategoria: filtrados.filter(p => !(p as any).categoria),
+      fichasDoces: ordenarPendentesPrimeiro(
+        filtrados.filter((p) => p.categoria === 'doce' && p.tipo !== 'preparo'),
+      ),
+      fichasSalgadas: ordenarPendentesPrimeiro(
+        filtrados.filter((p) => p.categoria === 'salgado' && p.tipo !== 'preparo'),
+      ),
+      fichasPreparo: ordenarPendentesPrimeiro(filtrados.filter((p) => p.tipo === 'preparo')),
+      fichasOutros: ordenarPendentesPrimeiro(
+        filtrados.filter((p) => p.tipo !== 'preparo' && !p.categoria),
+      ),
     };
-  }, [produtosComFichaCadastrada, fichas, busca]);
+  }, [produtosPainel, busca, filtroFicha]);
+
+  const progressoFichas = useMemo(() => {
+    const total = produtosPainel.length;
+    const cadastradas = produtosPainel.filter((produto) => produto.temFicha).length;
+    const percentual = total > 0 ? Math.round((cadastradas / total) * 100) : 0;
+    return { total, cadastradas, percentual };
+  }, [produtosPainel]);
 
   // Carregar ficha existente via API Java
   useEffect(() => {
@@ -283,26 +327,25 @@ export default function FichaTecnica() {
   const custoCalculadoValido = custoTotalReceita > 0 && composicaoValida.length > 0;
 
   const resumoFichas = useMemo(() => {
-    const cadastradas = produtosComFichaCadastrada.length;
-    const pendentes = produtosComFicha.filter(
-      (p) => !fichas.some((f) => f.produto_id === p.id),
-    ).length;
+    const cadastradas = produtosPainel.filter((produto) => produto.temFicha).length;
+    const pendentes = produtosPainel.length - cadastradas;
 
-    if (cadastradas === 0 && pendentes > 0) {
-      return pendentes === 1
-        ? '1 produto ainda precisa de ficha técnica.'
-        : `${pendentes} produtos ainda precisam de ficha técnica.`;
-    }
-    if (cadastradas > 0 && pendentes === 0) {
+    if (produtosPainel.length === 0) return '';
+    if (pendentes === 0) {
       return cadastradas === 1
-        ? 'Você possui 1 ficha cadastrada. Todas as fichas técnicas estão prontas.'
-        : `Você possui ${cadastradas} fichas cadastradas. Todas as fichas técnicas estão prontas.`;
+        ? 'Você possui 1 ficha cadastrada. Todos os produtos produzidos possuem ficha técnica.'
+        : `Você possui ${cadastradas} fichas cadastradas. Todos os produtos produzidos possuem ficha técnica.`;
     }
-    if (cadastradas > 0 && pendentes > 0) {
-      return `${cadastradas === 1 ? 'Você possui 1 ficha cadastrada.' : `Você possui ${cadastradas} fichas cadastradas.`} ${pendentes === 1 ? '1 produto ainda precisa de ficha técnica.' : `${pendentes} produtos ainda precisam de ficha técnica.`}`;
-    }
-    return '';
-  }, [produtosComFichaCadastrada.length, produtosComFicha, fichas]);
+
+    const trechoCadastradas =
+      cadastradas === 1 ? '1 ficha cadastrada' : `${cadastradas} fichas cadastradas`;
+    const trechoPendentes =
+      pendentes === 1
+        ? '1 produto aguardando ficha técnica'
+        : `${pendentes} produtos aguardando ficha técnica`;
+
+    return `Você possui ${trechoCadastradas} e ${trechoPendentes}.`;
+  }, [produtosPainel]);
 
   const adicionarIngrediente = () => {
     if (ingredientesPuros.length === 0) return;
@@ -500,25 +543,124 @@ export default function FichaTecnica() {
     setTituloTemporario('');
   };
 
-  const renderFichaCard = (produto: any) => {
+  const renderFichaCard = (produto: ProdutoPainelFicha) => {
     const isPreparo = produto.tipo === 'preparo';
-    const isProduzido = produto.tipo !== 'revenda' && !isPreparo;
-    
+    const categoriaLabel = labelCategoria(produto.categoria);
+    const fichaResumo = fichasResumo.find((f) => f.produto_id === produto.id);
+    const custoTotal = Number(produto.ficha?.custo_total ?? fichaResumo?.custo_total ?? 0);
+    const custoUnitario = custoUnitarioDaFicha(fichaResumo ?? produto.ficha, produto.rendimento || 1);
+    const precoVenda = Number(produto.preco_venda);
+    const lucroUnitario =
+      !isPreparo && precoVenda > 0 && custoUnitario > 0 ? precoVenda - custoUnitario : null;
+    const margemPercentual =
+      lucroUnitario != null && precoVenda > 0
+        ? (lucroUnitario / precoVenda) * 100
+        : null;
+    const margemCor =
+      margemPercentual == null
+        ? 'text-muted-foreground'
+        : margemPercentual >= 30
+          ? 'text-positive-surface-foreground'
+          : margemPercentual >= 10
+            ? 'text-attention-surface-foreground'
+            : 'text-critical-surface-foreground';
+    const statusLabel = produto.temFicha ? '✓ Ficha cadastrada' : 'Ficha técnica pendente';
+    const statusClasse = produto.temFicha ? badgeSemantico.positive : badgeSemantico.attention;
+
     return (
-      <Card 
+      <Card
         key={produto.id}
-        className="cursor-pointer transition-all hover:shadow-md border-neutral-surface-foreground/20 hover:border-neutral-surface-foreground/40"
+        className={`animate-fade-in cursor-pointer transition-all hover:shadow-md hover:border-primary/50 ${
+          produto.temFicha ? '' : 'border-attention-surface-foreground/30'
+        }`}
         onClick={() => abrirFicha(produto.id)}
       >
         <CardContent className="pt-4 pb-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-medium truncate">{formatarNomeExibicao(produto.nome)}</span>
-            <Badge 
-              variant="outline" 
-              className={`text-xs font-normal shrink-0 ${isPreparo ? badgeSemantico.neutral : badgeSemantico.neutral}`}
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex-1 min-w-0 space-y-2">
+              <p className="font-medium truncate">{formatarNomeExibicao(produto.nome)}</p>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {categoriaLabel && (
+                  <Badge
+                    variant="outline"
+                    className={`text-[10px] font-normal whitespace-nowrap ${badgeSemantico.neutral}`}
+                  >
+                    {categoriaLabel}
+                  </Badge>
+                )}
+                <Badge
+                  variant="outline"
+                  className={`text-[10px] font-normal whitespace-nowrap ${badgeSemantico.neutral}`}
+                >
+                  {isPreparo ? LABEL_INSUMO_PRODUZIDO : 'Produzido'}
+                </Badge>
+                <Badge
+                  variant="outline"
+                  className={`text-[10px] font-normal whitespace-nowrap ${statusClasse}`}
+                >
+                  {statusLabel}
+                </Badge>
+              </div>
+
+              {produto.temFicha ? (
+                <div className="space-y-1.5 pt-0.5">
+                  {custoTotal > 0 && (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs text-muted-foreground">Custo total da ficha</span>
+                      <span className="text-sm font-semibold">{formatarMoeda(custoTotal)}</span>
+                    </div>
+                  )}
+                  {custoUnitario > 0 && (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs text-muted-foreground">
+                        {isPreparo ? 'Custo por unidade de rendimento' : 'Custo por unidade'}
+                      </span>
+                      <span className="text-sm font-medium">{formatarCustoUnitario(custoUnitario)}</span>
+                    </div>
+                  )}
+                  {lucroUnitario != null && margemPercentual != null && (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs text-muted-foreground">Lucro / margem</span>
+                      <span className={`text-sm font-semibold ${margemCor}`}>
+                        {formatarMoeda(lucroUnitario)} ({margemPercentual.toFixed(0)}%)
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className={`rounded-lg border px-3 py-3 text-sm ${badgeSemantico.attention}`}>
+                  <p className="font-medium">Este produto ainda não possui ficha técnica cadastrada.</p>
+                  <p className="mt-1 text-xs">
+                    Crie a ficha para calcular corretamente o custo de produção e liberar a precificação.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => abrirFicha(produto.id)}
+                aria-label={produto.temFicha ? 'Editar ficha técnica' : 'Criar ficha técnica'}
+              >
+                <Pencil size={16} />
+              </Button>
+            </div>
+          </div>
+
+          <div className="pt-3 mt-3 border-t border-border" onClick={(e) => e.stopPropagation()}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full text-xs border-attention-surface-foreground/40 bg-background text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
+              onClick={() => abrirFicha(produto.id)}
             >
-              {isPreparo ? LABEL_INSUMO_PRODUZIDO : isProduzido ? 'Produzido' : 'Revenda'}
-            </Badge>
+              <FileText size={14} className="mr-2" />
+              {produto.temFicha ? 'Editar ficha técnica' : 'Criar ficha técnica'}
+            </Button>
           </div>
         </CardContent>
       </Card>
@@ -538,7 +680,7 @@ export default function FichaTecnica() {
     );
   }
 
-  if (produtosComFicha.length === 0) {
+  if (produtosElegiveisFicha.length === 0) {
     return (
       <div className="space-y-6 animate-fade-in">
         <h1 className="page-header">Ficha Técnica</h1>
@@ -568,6 +710,20 @@ export default function FichaTecnica() {
         <p className="text-sm text-muted-foreground">{resumoFichas}</p>
       )}
 
+      {progressoFichas.total > 0 && (
+        <div className="rounded-xl border border-neutral-surface-foreground/20 bg-neutral-surface/30 px-4 py-4">
+          <div className="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-semibold text-foreground">Progresso das fichas técnicas</p>
+            <p className="text-sm font-medium text-foreground">{progressoFichas.percentual}%</p>
+          </div>
+          <Progress value={progressoFichas.percentual} className="h-2" />
+          <p className="mt-2 text-xs text-muted-foreground">
+            {progressoFichas.cadastradas} de {progressoFichas.total}{' '}
+            {progressoFichas.total === 1 ? 'produto configurado' : 'produtos configurados'}
+          </p>
+        </div>
+      )}
+
       {/* Seletor de Produto para criar nova ficha técnica */}
       <Card className="border-neutral-surface-foreground/20">
         <CardHeader className="flex flex-row items-center justify-between gap-4">
@@ -589,7 +745,7 @@ export default function FichaTecnica() {
             className="max-w-md"
             placeholder="Buscar produto..."
             emptyMessage="Nenhum produto encontrado."
-            options={produtosComFicha.map((produto) => {
+            options={produtosElegiveisFicha.map((produto) => {
               const temFicha = fichas.some((f) => f.produto_id === produto.id);
               const nome = formatarNomeExibicao(produto.nome);
               return {
@@ -613,26 +769,48 @@ export default function FichaTecnica() {
         </CardContent>
       </Card>
 
-      {/* Fichas existentes por categoria */}
-      {produtosComFichaCadastrada.length > 0 && (
-        <div className="space-y-6">
-          {/* Busca */}
-          <div className="relative max-w-md">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" size={18} />
-            <Input
-              placeholder="Buscar ficha técnica..."
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              className="pl-10 bg-background"
-            />
-          </div>
+      <div className="space-y-4">
+        <div className="relative max-w-md">
+          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" size={18} />
+          <Input
+            placeholder="Buscar produto ou ficha técnica..."
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            className="pl-10 bg-background"
+          />
+        </div>
 
-          {/* Doces */}
+        <Tabs value={filtroFicha} onValueChange={(value) => setFiltroFicha(value as FiltroFicha)}>
+          <TabsList>
+            <TabsTrigger value="todos">
+              Todos
+              <Badge variant="outline" className="ml-2">{produtosPainel.length}</Badge>
+            </TabsTrigger>
+            <TabsTrigger value="com-ficha">
+              Com ficha
+              <Badge variant="outline" className="ml-2">
+                {produtosPainel.filter((produto) => produto.temFicha).length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="sem-ficha">
+              Sem ficha
+              <Badge variant="outline" className="ml-2">
+                {produtosPainel.filter((produto) => !produto.temFicha).length}
+              </Badge>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+
+      {fichasDoces.length > 0 ||
+      fichasSalgadas.length > 0 ||
+      fichasPreparo.length > 0 ||
+      fichasOutros.length > 0 ? (
+        <div className="space-y-10">
           {fichasDoces.length > 0 && (
-            <ExpandableProductSection
-              titulo="Doces"
-              iconeTitulo={<Cookie size={20} className="text-pink-500" />}
-              contador={fichasDoces.length}
+            <SecaoCategoriaFicha
+              categoria="doce"
+              quantidade={fichasDoces.length}
               itens={fichasDoces}
               buscaAtiva={buscaAtiva}
               renderItem={renderFichaCard}
@@ -640,12 +818,10 @@ export default function FichaTecnica() {
             />
           )}
 
-          {/* Salgados */}
           {fichasSalgadas.length > 0 && (
-            <ExpandableProductSection
-              titulo="Salgados"
-              iconeTitulo={<Sandwich size={20} className="text-amber-500" />}
-              contador={fichasSalgadas.length}
+            <SecaoCategoriaFicha
+              categoria="salgado"
+              quantidade={fichasSalgadas.length}
               itens={fichasSalgadas}
               buscaAtiva={buscaAtiva}
               renderItem={renderFichaCard}
@@ -653,18 +829,32 @@ export default function FichaTecnica() {
             />
           )}
 
-          {/* Sem categoria */}
-          {fichasSemCategoria.length > 0 && (
-            <ExpandableProductSection
-              titulo="Outros"
-              iconeTitulo={<FileText size={20} className="text-muted-foreground" />}
-              contador={fichasSemCategoria.length}
-              itens={fichasSemCategoria}
+          {fichasPreparo.length > 0 && (
+            <SecaoCategoriaFicha
+              categoria="preparo"
+              quantidade={fichasPreparo.length}
+              itens={fichasPreparo}
               buscaAtiva={buscaAtiva}
               renderItem={renderFichaCard}
               getItemKey={(produto) => produto.id}
             />
           )}
+
+          {fichasOutros.length > 0 && (
+            <SecaoCategoriaFicha
+              categoria="outros"
+              quantidade={fichasOutros.length}
+              itens={fichasOutros}
+              buscaAtiva={buscaAtiva}
+              renderItem={renderFichaCard}
+              getItemKey={(produto) => produto.id}
+            />
+          )}
+        </div>
+      ) : (
+        <div className="text-center py-8 text-muted-foreground">
+          <Search size={32} className="mx-auto mb-2 opacity-50" />
+          <p>Nenhum produto encontrado para os filtros atuais.</p>
         </div>
       )}
 
@@ -711,7 +901,7 @@ export default function FichaTecnica() {
                         className="bg-background"
                       />
                     </div>
-                    {produtosComFicha.length > 0 && (
+                    {produtosElegiveisFicha.length > 0 && (
                       <div>
                         <p className="text-xs font-medium text-muted-foreground mb-1">
                           Vincular a um produto
@@ -721,7 +911,7 @@ export default function FichaTecnica() {
                           onValueChange={(id) => setProdutoSelecionadoId(id)}
                           placeholder="Buscar produto para vincular..."
                           emptyMessage="Nenhum produto encontrado."
-                          options={produtosComFicha.map((produto) => {
+                          options={produtosElegiveisFicha.map((produto) => {
                             const nome = formatarNomeExibicao(produto.nome);
                             return {
                               value: produto.id,

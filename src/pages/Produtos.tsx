@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle, Search, ShoppingBag, FileText, Cookie, Sandwich } from 'lucide-react';
+import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle, Search, FileText } from 'lucide-react';
+import { CabecalhoSecaoCatalogo } from '@/components/ui/CabecalhoSecaoCatalogo';
 import { ExpandableProductSection } from '@/components/ui/ExpandableProductSection';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
 import { loadProductTaxaIds, syncProductTaxas, useProductTaxasCatalogo } from '@/hooks/useProductTaxas';
@@ -96,11 +97,15 @@ function statusParaBadge(health: import('@/lib/productHealth').ProductHealth): {
   return { label: health.labelStatus, semantico };
 }
 
+function ordenarPorNome<T extends { nome: string }>(lista: T[]): T[] {
+  return [...lista].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
+}
+
 function agruparProduzidosPorCategoria(produtos: ProdutoListItem[]) {
   return {
-    doce: produtos.filter((p) => p.categoria === 'doce'),
-    salgado: produtos.filter((p) => p.categoria === 'salgado'),
-    outros: produtos.filter((p) => !p.categoria),
+    doce: ordenarPorNome(produtos.filter((p) => p.categoria === 'doce')),
+    salgado: ordenarPorNome(produtos.filter((p) => p.categoria === 'salgado')),
+    outros: ordenarPorNome(produtos.filter((p) => !p.categoria)),
   };
 }
 
@@ -153,9 +158,9 @@ export default function Produtos() {
       : produtos;
 
     return {
-      produtosRevenda: filtrados.filter((p) => p.tipo === 'revenda'),
+      produtosRevenda: ordenarPorNome(filtrados.filter((p) => p.tipo === 'revenda')),
       produtosProduzidos: filtrados.filter((p) => p.tipo === 'unitario' || p.tipo === 'receita'),
-      produtosPreparo: filtrados.filter((p) => p.tipo === 'preparo'),
+      produtosPreparo: ordenarPorNome(filtrados.filter((p) => p.tipo === 'preparo')),
     };
   }, [produtos, busca]);
 
@@ -521,9 +526,10 @@ export default function Produtos() {
 
           {produzidosPorCategoria.doce.length > 0 && (
             <ExpandableProductSection
-              titulo="Doces"
-              iconeTitulo={<Cookie size={20} className="text-pink-500" />}
-              contador={produzidosPorCategoria.doce.length}
+              className="space-y-4"
+              cabecalho={
+                <CabecalhoSecaoCatalogo emoji="🍰" titulo="Doces" contador={produzidosPorCategoria.doce.length} />
+              }
               itens={produzidosPorCategoria.doce}
               buscaAtiva={buscaAtiva}
               renderItem={renderProdutoCard}
@@ -533,9 +539,10 @@ export default function Produtos() {
 
           {produzidosPorCategoria.salgado.length > 0 && (
             <ExpandableProductSection
-              titulo="Salgados"
-              iconeTitulo={<Sandwich size={20} className="text-amber-500" />}
-              contador={produzidosPorCategoria.salgado.length}
+              className="space-y-4"
+              cabecalho={
+                <CabecalhoSecaoCatalogo emoji="🥟" titulo="Salgados" contador={produzidosPorCategoria.salgado.length} />
+              }
               itens={produzidosPorCategoria.salgado}
               buscaAtiva={buscaAtiva}
               renderItem={renderProdutoCard}
@@ -545,9 +552,15 @@ export default function Produtos() {
 
           {produtosPreparo.length > 0 && (
             <ExpandableProductSection
-              titulo="Insumos Produzidos"
-              iconeTitulo={<FileText size={20} className="text-neutral-surface-foreground" />}
-              contador={produtosPreparo.length}
+              className="space-y-4"
+              cabecalho={
+                <CabecalhoSecaoCatalogo
+                  emoji="🧪"
+                  titulo="Insumos Produzidos"
+                  contador={produtosPreparo.length}
+                  rotuloContador="itens"
+                />
+              }
               itens={produtosPreparo}
               buscaAtiva={buscaAtiva}
               renderItem={renderProdutoCard}
@@ -557,9 +570,14 @@ export default function Produtos() {
 
           {produtosRevenda.length > 0 && (
             <ExpandableProductSection
-              titulo="Produtos para Revenda"
-              iconeTitulo={<ShoppingBag size={20} className="text-neutral-surface-foreground" />}
-              contador={produtosRevenda.length}
+              className="space-y-4"
+              cabecalho={
+                <CabecalhoSecaoCatalogo
+                  emoji="🛒"
+                  titulo="Produtos para Revenda"
+                  contador={produtosRevenda.length}
+                />
+              }
               itens={produtosRevenda}
               buscaAtiva={buscaAtiva}
               renderItem={renderProdutoCard}
@@ -569,9 +587,10 @@ export default function Produtos() {
 
           {produzidosPorCategoria.outros.length > 0 && (
             <ExpandableProductSection
-              titulo="Outros"
-              iconeTitulo={<Package size={20} className="text-muted-foreground" />}
-              contador={produzidosPorCategoria.outros.length}
+              className="space-y-4"
+              cabecalho={
+                <CabecalhoSecaoCatalogo emoji="📦" titulo="Outros" contador={produzidosPorCategoria.outros.length} />
+              }
               itens={produzidosPorCategoria.outros}
               buscaAtiva={buscaAtiva}
               renderItem={renderProdutoCard}
@@ -665,7 +684,7 @@ export default function Produtos() {
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] text-muted-foreground mt-1">
-                  Usado apenas para produtos produzidos. Produtos de revenda não precisam de categoria aqui.
+                  Esta categoria será utilizada para organizar seus produtos e gerar análises nos relatórios.
                 </p>
               </div>
             )}
