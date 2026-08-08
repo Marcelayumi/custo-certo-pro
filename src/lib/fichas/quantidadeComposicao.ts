@@ -71,5 +71,6 @@ export function hintEquivalenciaEmbalagem(
 export function unidadeRendimentoParaBase(unidade?: string | null): UnidadeBase {
   if (unidade === 'ml') return 'ml';
   if (unidade === 'unidade') return 'unidade';
+  if (unidade === 'mm') return 'mm';
   return 'g';
 }

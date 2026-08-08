@@ -106,6 +106,7 @@ public class NegocioBootstrapService {
         config.setNegocio(negocio);
         config.setNegocioId(negocio.getId());
         config.setSalarioProducao(BigDecimal.ZERO);
+        config.setProLabore(BigDecimal.ZERO);
         config.setDiasProducaoMes((short) 22);
         config.setHorasProducaoDia(BigDecimal.valueOf(8));
         config.setCustoHoraTrabalho(BigDecimal.ZERO);

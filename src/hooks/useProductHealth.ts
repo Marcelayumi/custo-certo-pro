@@ -17,12 +17,13 @@ export interface UseProductHealthResult {
  */
 export function useProductHealth(
   produtos: ProdutoListItem[],
-  fichas: Array<Pick<FichaTecnica, 'produto_id' | 'custo_total'>>,
+  fichas: Array<Pick<FichaTecnica, 'produto_id' | 'custo_total' | 'custo_embalagem'>>,
   dashApi: DashboardApiResponse | null | undefined,
   useApiKpi: boolean,
+  custoMinutoTrabalho = 0,
 ): UseProductHealthResult {
   return useMemo(() => {
-    const report = productHealthService.avaliarCatalogo(produtos, fichas);
+    const report = productHealthService.avaliarCatalogo(produtos, fichas, custoMinutoTrabalho);
     const dashboard = productHealthService.buildDashboardView(
       report,
       dashApi ?? null,
@@ -32,5 +33,5 @@ export function useProductHealth(
     );
     const porProdutoId = productHealthService.mapaPorProdutoId(report);
     return { report, dashboard, porProdutoId };
-  }, [produtos, fichas, dashApi, useApiKpi]);
+  }, [produtos, fichas, dashApi, useApiKpi, custoMinutoTrabalho]);
 }

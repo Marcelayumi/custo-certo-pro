@@ -87,11 +87,17 @@ export function useProducts() {
       id: string;
       version?: number | null;
       ativo?: boolean;
+      incluir_custo_fixo?: boolean;
     } & ProdutoInput) => {
-      const { id, version, ativo, ...form } = input;
+      const { id, version, ativo, incluir_custo_fixo, ...form } = input;
+      const existente = produtos.find((produto) => produto.id === id);
       const updated = await updateProduct(
         id,
-        atualizarPayloadApiFromForm(form, { version, ativo }),
+        atualizarPayloadApiFromForm(form, {
+          version,
+          ativo,
+          incluir_custo_fixo: incluir_custo_fixo ?? existente?.incluir_custo_fixo,
+        }),
       );
       return productApiParaLegado(updated);
     },

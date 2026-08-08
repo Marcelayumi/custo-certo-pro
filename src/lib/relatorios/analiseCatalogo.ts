@@ -1,7 +1,55 @@
 import type { ProdutoListItem } from '@/lib/api/productMappers';
 import type { ProductHealth } from '@/lib/productHealth';
+import { MARGEM_MINIMA_SAUDAVEL } from '@/lib/productHealth';
 import { produtoEhProduzido, produtoEhVendavel } from '@/lib/productHealth/ProductHealthService';
 import { formatarMoeda, formatarNomeExibicao, formatarPorcentagem } from '@/lib/formatters';
+
+/** Nível de avaliação exibido no Resumo do Portfólio (UI e PDF). */
+export type AvaliacaoPortfolio = 'Excelente' | 'Atenção' | 'Crítico';
+
+export type SemanticoPortfolio = 'positive' | 'attention' | 'critical';
+
+export type PapelIndicadorPortfolio = 'maior' | 'menor';
+
+export type AvaliacaoPortfolioResultado = {
+  rotulo: AvaliacaoPortfolio;
+  semantico: SemanticoPortfolio;
+};
+
+/**
+ * Avaliação contextual do Resumo do Portfólio.
+ * - Maior margem / maior lucro → sempre Excelente (positivo).
+ * - Menor margem / menor lucro → Atenção ou Crítico; nunca verde.
+ */
+export function avaliarIndicadorPortfolio(
+  papel: PapelIndicadorPortfolio,
+  tipo: 'margem' | 'lucro',
+  valor: number,
+): AvaliacaoPortfolioResultado {
+  if (papel === 'maior') {
+    return { rotulo: 'Excelente', semantico: 'positive' };
+  }
+
+  if (tipo === 'margem') {
+    if (valor < MARGEM_MINIMA_SAUDAVEL) {
+      return { rotulo: 'Crítico', semantico: 'critical' };
+    }
+    return { rotulo: 'Atenção', semantico: 'attention' };
+  }
+
+  if (valor < 0) {
+    return { rotulo: 'Crítico', semantico: 'critical' };
+  }
+  return { rotulo: 'Atenção', semantico: 'attention' };
+}
+
+export function avaliarValorPortfolio(
+  tipo: 'margem' | 'lucro',
+  valor: number,
+  papel: PapelIndicadorPortfolio = 'maior',
+): AvaliacaoPortfolioResultado {
+  return avaliarIndicadorPortfolio(papel, tipo, valor);
+}
 
 export type FiltroAnaliseCatalogo =
   | 'todos'
@@ -42,6 +90,12 @@ export type ResumoCatalogo = {
   custoDesatualizado: number;
   prontosVenda: number;
   percentualProntos: number;
+  /** Produtos vendáveis precificados com margem definida e sem prejuízo. */
+  produtosLucrativos: number;
+  /** Produtos vendáveis precificados com margem definida. */
+  produtosComMargem: number;
+  /** Média da margem % dos produtos com margem definida (null se nenhum). */
+  margemMediaCatalogo: number | null;
 };
 
 export type EstatisticaCategoria = {
@@ -280,23 +334,21 @@ function calcularDestaqueProduto(
   maior: boolean,
   valorDe: (p: ProdutoAnaliseCatalogo) => number,
 ): DestaqueProduto {
-  if (elegiveis.length === 0) {
+  const comparacaoValida = elegiveis.length >= 2;
+  if (!comparacaoValida) {
     return { produto: null, valor: 0, comparacaoValida: false };
   }
 
+  // Ordena do extremo desejado para o oposto; o destaque é sempre o primeiro.
   const ordenados = [...elegiveis].sort((a, b) =>
     maior ? valorDe(b) - valorDe(a) : valorDe(a) - valorDe(b),
   );
 
-  if (!maior && elegiveis.length < 2) {
-    return { produto: null, valor: 0, comparacaoValida: false };
-  }
-
-  const produto = maior ? ordenados[0] : ordenados[ordenados.length - 1];
+  const produto = ordenados[0];
   return {
     produto,
     valor: valorDe(produto),
-    comparacaoValida: maior ? elegiveis.length >= 1 : elegiveis.length >= 2,
+    comparacaoValida: true,
   };
 }
 
@@ -330,6 +382,16 @@ export function construirAnaliseCatalogo(
   const produzidos = itens.filter((p) => p.tipo !== 'revenda');
   const prontosVenda = vendaveis.filter((p) => p.saude.prontoParaPrecificacao).length;
 
+  const comMargemDefinida = vendaveis.filter(
+    (p) => Number(p.preco_venda) > 0 && p.saude.margemClassificacao !== 'INDEFINIDA',
+  );
+  const produtosLucrativos = comMargemDefinida.filter((p) => !margemNegativa(p.saude)).length;
+  const margemMediaCatalogo =
+    comMargemDefinida.length > 0
+      ? comMargemDefinida.reduce((acc, p) => acc + p.saude.margemPercentual, 0) /
+        comMargemDefinida.length
+      : null;
+
   const resumo: ResumoCatalogo = {
     cadastrados: produtos.length,
     produzidos: produzidos.length,
@@ -344,6 +406,9 @@ export function construirAnaliseCatalogo(
     custoDesatualizado: itens.filter((p) => semCustoAtualizado(p, p.saude, p.temFicha)).length,
     prontosVenda,
     percentualProntos: vendaveis.length > 0 ? (prontosVenda / vendaveis.length) * 100 : 0,
+    produtosLucrativos,
+    produtosComMargem: comMargemDefinida.length,
+    margemMediaCatalogo,
   };
 
   const porCategoria: EstatisticaCategoria[] = (

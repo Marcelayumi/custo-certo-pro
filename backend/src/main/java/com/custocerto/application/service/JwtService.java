@@ -55,7 +55,8 @@ public class JwtService {
                 usuario.getId(),
                 usuario.getEmail(),
                 usuario.getNome(),
-                usuario.getNegocioId()
+                usuario.getNegocioId(),
+                usuario.getFotoPerfil()
         );
     }
 

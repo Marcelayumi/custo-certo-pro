@@ -11,6 +11,16 @@ export {
 } from './productService';
 export { fetchTaxasVenda } from './taxaVendaService';
 export {
+  fetchCanaisVenda,
+  createCanalVenda,
+  updateCanalVenda,
+  deleteCanalVenda,
+} from './canalVendaService';
+export {
+  fetchProdutoPrecosCanal,
+  salvarProdutoPrecoCanal,
+} from './produtoPrecoCanalService';
+export {
   fetchInsumos,
   fetchInsumoById,
   createInsumo,
@@ -38,6 +48,10 @@ export {
   fetchConfiguracaoNegocio,
   updateConfiguracaoNegocio,
 } from './configuracaoNegocioService';
+export {
+  fetchMetaMensal,
+  upsertMetaMensal,
+} from './metaMensalService';
 export {
   fetchFaturamentoMes,
   fetchFaturamentoDia,

@@ -1,7 +1,7 @@
 /**
  * Autenticação própria via API Java (sem Supabase Auth).
  */
-import { getApiBaseUrl } from '@/lib/api/config';
+import { buildApiUrl, getApiBaseUrl } from '@/lib/api/config';
 import { parseApiErrorBody } from '@/lib/api/apiError';
 import { ApiHttpError } from '@/services/api/apiClient';
 import { getAccessToken } from '@/lib/auth/tokenStorage';
@@ -11,6 +11,8 @@ export interface AuthUser {
   email: string;
   nome: string;
   negocioId: string;
+  /** Data URL da foto de perfil; null/undefined = sem foto. */
+  fotoUrl?: string | null;
 }
 
 export interface AuthResponse {
@@ -45,9 +47,7 @@ export interface MessageResponse {
 }
 
 async function authRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const base = getApiBaseUrl();
-  const pathClean = path.startsWith('/') ? path.slice(1) : path;
-  const url = `${base}/${pathClean}`;
+  const url = buildApiUrl(getApiBaseUrl(), path).toString();
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -104,6 +104,14 @@ export async function fetchMe(): Promise<AuthUser> {
   return authRequest<AuthUser>('GET', 'auth/me');
 }
 
+export async function updateFotoPerfil(dataUrl: string): Promise<AuthUser> {
+  return authRequest<AuthUser>('PUT', 'auth/me/foto', { dataUrl });
+}
+
+export async function deleteFotoPerfil(): Promise<AuthUser> {
+  return authRequest<AuthUser>('DELETE', 'auth/me/foto');
+}
+
 export async function requestPasswordReset(email: string): Promise<string> {
   const response = await authRequest<MessageResponse>('POST', 'auth/forgot-password', { email });
   return response?.message ?? 'Se o e-mail existir, enviaremos um link para redefinir sua senha.';
@@ -124,6 +132,9 @@ export function getAuthErrorMessage(error: unknown): string {
     }
     if (error.status === 401) {
       return 'E-mail ou senha inválidos.';
+    }
+    if (error.status === 500) {
+      return 'Não foi possível conectar ao servidor. Verifique se a API está rodando na porta 8080 e tente novamente.';
     }
     if (error.status === 409) {
       return 'Este e-mail já está cadastrado.';

@@ -88,6 +88,7 @@ export function productApiParaLegado(p: ProductApi): ProdutoListItem {
     unidade_rendimento: unidadeRendimentoApiParaLegado(p.unidadeRendimento),
     tempo_producao: p.tempoProducaoMinutos,
     categoria: categoriaApiParaLegado(p.categoria),
+    incluir_custo_fixo: p.incluirCustoFixoPrecificacao ?? false,
     created_at: p.criadoEm,
     updated_at: p.atualizadoEm,
     version: p.version,
@@ -128,6 +129,7 @@ export function criarPayloadApi(input: {
     categoria: input.tipo !== 'revenda' && input.tipo !== 'preparo'
       ? categoriaLegadoParaApi(input.categoria ?? null)
       : null,
+    incluirCustoFixoPrecificacao: false,
   };
 }
 
@@ -141,8 +143,9 @@ export function atualizarPayloadApiFromForm(
     unidade_rendimento?: UnidadeRendimento | null;
     tempo_producao?: number;
     categoria?: CategoriaProduto;
+    incluir_custo_fixo?: boolean;
   },
-  existente: { version?: number | null; ativo?: boolean }
+  existente: { version?: number | null; ativo?: boolean; incluir_custo_fixo?: boolean }
 ): ProductUpdateApi {
   const rendimento = resolverRendimentoPayload(input.tipo, input.rendimento);
   return {
@@ -160,8 +163,30 @@ export function atualizarPayloadApiFromForm(
       ? categoriaLegadoParaApi(input.categoria ?? null)
       : null,
     ativo: existente.ativo ?? true,
+    incluirCustoFixoPrecificacao: input.incluir_custo_fixo ?? existente.incluir_custo_fixo ?? false,
     version: existente.version ?? undefined,
   };
+}
+
+/** Atualiza apenas a preferência de custo fixo na precificação do produto. */
+export function atualizarPreferenciaCustoFixoPayload(
+  produto: ProdutoListItem,
+  incluirCustoFixo: boolean,
+): ProductUpdateApi {
+  return atualizarPayloadApiFromForm(
+    {
+      nome: produto.nome,
+      tipo: produto.tipo as TipoProduto,
+      preco_venda: Number(produto.preco_venda),
+      custo_compra: produto.custo_compra != null ? Number(produto.custo_compra) : null,
+      rendimento: produto.rendimento ?? 1,
+      unidade_rendimento: produto.unidade_rendimento ?? null,
+      tempo_producao: produto.tempo_producao ?? 0,
+      categoria: produto.categoria ?? null,
+      incluir_custo_fixo: incluirCustoFixo,
+    },
+    { version: produto.version, ativo: produto.ativo ?? true },
+  );
 }
 
 /** Atualiza apenas tempo de produção no produto Java (após salvar ficha). */
@@ -179,6 +204,7 @@ export function atualizarTempoProducaoPayload(
       unidade_rendimento: produto.unidade_rendimento ?? null,
       tempo_producao: Math.max(0, Math.floor(tempoMinutos)),
       categoria: produto.categoria ?? null,
+      incluir_custo_fixo: produto.incluir_custo_fixo ?? false,
     },
     { version: produto.version, ativo: produto.ativo ?? true }
   );

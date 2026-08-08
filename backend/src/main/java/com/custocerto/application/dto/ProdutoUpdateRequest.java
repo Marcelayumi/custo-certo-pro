@@ -43,6 +43,9 @@ public record ProdutoUpdateRequest(
         @NotNull
         Boolean ativo,
 
+        @NotNull
+        Boolean incluirCustoFixoPrecificacao,
+
         Long version
 ) {
 }

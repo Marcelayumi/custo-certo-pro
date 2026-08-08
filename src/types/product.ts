@@ -17,6 +17,7 @@ export interface ProductApi {
   unidadeRendimento: ProductUnidadeRendimentoApi | null;
   tempoProducaoMinutos: number;
   categoria: ProductCategoriaApi | null;
+  incluirCustoFixoPrecificacao: boolean;
   ativo: boolean;
   version: number | null;
   criadoEm: string;
@@ -33,6 +34,7 @@ export interface ProductCreateApi {
   unidadeRendimento?: ProductUnidadeRendimentoApi | null;
   tempoProducaoMinutos?: number;
   categoria?: ProductCategoriaApi | null;
+  incluirCustoFixoPrecificacao?: boolean;
 }
 
 export interface ProductUpdateApi {
@@ -46,6 +48,7 @@ export interface ProductUpdateApi {
   tempoProducaoMinutos: number;
   categoria?: ProductCategoriaApi | null;
   ativo: boolean;
+  incluirCustoFixoPrecificacao: boolean;
   version?: number | null;
 }
 

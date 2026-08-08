@@ -38,6 +38,7 @@ public class MigracaoSupabaseConverter {
         return switch (unidadeBase.toLowerCase()) {
             case "ml" -> UnidadeMedida.ML;
             case "unidade" -> UnidadeMedida.UNIDADE;
+            case "mm" -> UnidadeMedida.MM;
             default -> UnidadeMedida.G;
         };
     }

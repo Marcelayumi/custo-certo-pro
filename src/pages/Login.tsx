@@ -102,7 +102,7 @@ export default function Login() {
 
             <ChefHat className="text-primary" size={24} />
 
-            <CardTitle>Entrar no CustoCerto</CardTitle>
+            <CardTitle className="text-xl">Entrar no CustoCerto</CardTitle>
 
           </div>
 

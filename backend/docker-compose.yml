@@ -1,13 +1,16 @@
+# Ambiente local oficial — PostgreSQL do CustoCerto
+# Ver docs/AMBIENTE_OFICIAL.md
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16
     container_name: custocerto-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: custocerto
       POSTGRES_USER: custocerto
       POSTGRES_PASSWORD: custocerto
     ports:
-      - "5432:5432"
+      - "55432:5432"
     volumes:
       - custocerto_pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -18,3 +21,4 @@ services:
 
 volumes:
   custocerto_pg_data:
+    name: custocerto_pg_data

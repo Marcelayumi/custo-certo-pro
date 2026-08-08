@@ -12,7 +12,7 @@ import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { format } from 'date-fns';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { EvolucaoMesAMes } from '@/components/relatorios/EvolucaoMesAMes';
-import { BotaoExportarPdf } from '@/components/relatorios/BotaoExportarPdf';
+import { ExportarRelatorioMenu } from '@/components/relatorios/ExportarRelatorioMenu';
 import {
   calcularDiasDestaque,
   calcularDiferencaMeta,
@@ -21,8 +21,13 @@ import {
   montarRelatorioMensal,
   temMovimentacaoNoMes,
 } from '@/lib/relatorios/relatorioMensalCalculos';
-import { gerarResumoGerencialMensal } from '@/lib/relatorios/resumoGerencialMensal';
+import {
+  classificarPeriodoRelatorio,
+  gerarResumoGerencialMensal,
+} from '@/lib/relatorios/resumoGerencialMensal';
 import { exportarRelatorioPdf } from '@/lib/relatorios/exportarRelatorioPdf';
+import { semanticoBarraMeta } from '@/lib/faturamento/assistenteMetas';
+import { cn } from '@/lib/utils';
 
 function mesToKey(d: Date) {
   return format(d, 'yyyy-MM');
@@ -54,6 +59,13 @@ const badgeResumo = {
   critical: 'bg-critical-surface text-critical-surface-foreground border-critical-surface-foreground/30',
 } as const;
 
+const corBarraPorSemantico = {
+  positive: 'bg-positive-surface-foreground',
+  attention: 'bg-attention-surface-foreground',
+  critical: 'bg-critical-surface-foreground',
+  neutral: 'bg-neutral-surface-foreground',
+} as const;
+
 export function RelatorioMensalConteudo() {
   const [mesReferencia, setMesReferencia] = useState(new Date());
 
@@ -73,7 +85,7 @@ export function RelatorioMensalConteudo() {
     mesSincronizado: mesSincronizadoVar,
   } = useCustosVariaveisMes(mesReferencia);
   const { relatorioPorMes, isLoading: loadingTodosMeses } = useRelatorioTodosMeses();
-  const { metaFaturamentoMensal } = useConfiguracoesNegocio();
+  const { metaFaturamentoMensal, negocioNome } = useConfiguracoesNegocio();
 
   const carregandoMes = carregandoFat || carregandoVar;
   const mesSincronizado = mesSincronizadoFat && mesSincronizadoVar;
@@ -118,6 +130,9 @@ export function RelatorioMensalConteudo() {
   const classificacaoPeso = classificarPesoCustosFixos(pesoCustosFixos);
 
   const diferencaMeta = calcularDiferencaMeta(relatorio.faturamento, metaFaturamentoMensal);
+  const statusPeriodo = classificarPeriodoRelatorio(mesReferencia);
+  const mesEncerrado = statusPeriodo === 'encerrado';
+  const semanticoBarraMetaRelatorio = semanticoBarraMeta(diferencaMeta.atingido);
 
   const resumoGerencial = useMemo(
     () =>
@@ -151,6 +166,7 @@ export function RelatorioMensalConteudo() {
   const handleExportarPdf = useCallback(() => {
     exportarRelatorioPdf({
       mesReferencia,
+      nomeNegocio: negocioNome,
       faturamento: relatorio.faturamento,
       custosFixos: relatorio.custosFixos,
       custosVariaveis: relatorio.custosVariaveis,
@@ -177,6 +193,7 @@ export function RelatorioMensalConteudo() {
     });
   }, [
     mesReferencia,
+    negocioNome,
     relatorio,
     porPagamento,
     metaFaturamentoMensal,
@@ -206,8 +223,8 @@ export function RelatorioMensalConteudo() {
           onChange={setMesReferencia}
           detalhe={carregandoMes ? 'Carregando...' : rotuloDiasRegistrados(relatorio.diasLancados)}
         />
-        <BotaoExportarPdf
-          onExportar={handleExportarPdf}
+        <ExportarRelatorioMenu
+          onExportarPdf={handleExportarPdf}
           desabilitado={carregandoMes || !mesSincronizado}
         />
       </div>
@@ -215,7 +232,9 @@ export function RelatorioMensalConteudo() {
       {mesSemDados && !carregandoMes && (
         <Alert className={`${badgeResumo.neutral} border`}>
           <AlertDescription className="text-sm">
-            Não existem lançamentos para este mês. O PDF ainda pode ser gerado com os valores zerados.
+            {mesEncerrado
+              ? 'Não existem lançamentos para este mês. O PDF ainda pode ser gerado com os valores zerados.'
+              : 'Ainda não há lançamentos neste mês. Assim que registrar, o painel atualiza automaticamente.'}
           </AlertDescription>
         </Alert>
       )}
@@ -229,7 +248,9 @@ export function RelatorioMensalConteudo() {
               <CardContent className="pt-6">
                 <p className="text-xs text-muted-foreground">Faturamento Total</p>
                 <p className="text-2xl font-bold text-success">{formatarMoeda(relatorio.faturamento)}</p>
-                <p className="text-xs text-muted-foreground">{relatorio.diasLancados} dias lançados</p>
+                <p className="text-xs text-muted-foreground">
+                  {rotuloDiasRegistrados(relatorio.diasLancados)}
+                </p>
               </CardContent>
             </Card>
             <Card className="bg-warning/5 border-warning/20">
@@ -241,7 +262,18 @@ export function RelatorioMensalConteudo() {
             <Card className="bg-warning/5 border-warning/20">
               <CardContent className="pt-6">
                 <p className="text-xs text-muted-foreground">Custos Variáveis</p>
-                <p className="text-2xl font-bold text-warning">{formatarMoeda(relatorio.custosVariaveis)}</p>
+                {relatorio.custosVariaveis > 0 ? (
+                  <p className="text-2xl font-bold text-warning">
+                    {formatarMoeda(relatorio.custosVariaveis)}
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-2xl font-bold text-muted-foreground">—</p>
+                    <p className="text-xs text-muted-foreground mt-1 leading-snug">
+                      Nenhum custo variável registrado neste mês.
+                    </p>
+                  </>
+                )}
               </CardContent>
             </Card>
             <Card className={mesSemDados || relatorio.resultado >= 0 ? 'bg-success/5 border-success/20' : 'bg-destructive/5 border-destructive/20'}>
@@ -257,7 +289,9 @@ export function RelatorioMensalConteudo() {
                   <p className="text-xs text-muted-foreground mt-2">
                     {relatorio.resultado < 0
                       ? `Faltaram ${formatarMoeda(Math.abs(relatorio.resultado))} para empatar o mês`
-                      : `Você fechou com ${formatarMoeda(relatorio.resultado)} acima do ponto de equilíbrio`}
+                      : mesEncerrado
+                        ? `Você fechou com ${formatarMoeda(relatorio.resultado)} acima do ponto de equilíbrio`
+                        : `Você está ${formatarMoeda(relatorio.resultado)} acima do ponto de equilíbrio`}
                   </p>
                 )}
               </CardContent>
@@ -270,7 +304,9 @@ export function RelatorioMensalConteudo() {
         <Alert className={`${badgeResumo[resumoGerencial.semantico]} border`}>
           <Info className="h-4 w-4" />
           <AlertDescription>
-            <span className="font-medium text-sm text-foreground">Resumo do mês: </span>
+            <span className="font-medium text-sm text-foreground">
+              {resumoGerencial.titulo}:{' '}
+            </span>
             <span className="text-sm text-muted-foreground">{resumoGerencial.texto}</span>
           </AlertDescription>
         </Alert>
@@ -317,7 +353,7 @@ export function RelatorioMensalConteudo() {
               <div>
                 <p className="text-sm text-muted-foreground">Média faturada por dia</p>
                 <p className="text-2xl font-bold">{formatarMoeda(relatorio.ticketMedio)}</p>
-                <p className="text-xs text-muted-foreground">{relatorio.diasLancados} dias lançados no mês</p>
+                <p className="text-xs text-muted-foreground">{rotuloDiasRegistrados(relatorio.diasLancados)} no mês</p>
               </div>
             </div>
           </CardContent>
@@ -361,9 +397,15 @@ export function RelatorioMensalConteudo() {
               <CelulaPagamento rotulo="PIX" valor={porPagamento.pix} total={relatorio.custosVariaveis} />
               <CelulaPagamento rotulo="Dinheiro" valor={porPagamento.dinheiro} total={relatorio.custosVariaveis} />
             </div>
-            <div className="mt-3 p-3 bg-muted/30 rounded-lg flex justify-between items-center">
+            <div className="mt-3 p-3 bg-muted/30 rounded-lg flex justify-between items-center gap-3">
               <p className="text-xs text-muted-foreground font-medium">Total Custos Variáveis</p>
-              <p className="font-bold">{formatarMoeda(relatorio.custosVariaveis)}</p>
+              {relatorio.custosVariaveis > 0 ? (
+                <p className="font-bold">{formatarMoeda(relatorio.custosVariaveis)}</p>
+              ) : (
+                <p className="text-sm text-muted-foreground text-right">
+                  Nenhum custo variável registrado neste mês.
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -391,15 +433,43 @@ export function RelatorioMensalConteudo() {
                 <p className="font-bold text-success">{formatarMoeda(relatorio.faturamento)}</p>
               </div>
             </div>
-            <div className="flex items-center justify-between p-3 bg-primary/10 rounded-lg">
-              <span className="text-sm font-medium">Atingido</span>
-              <span className={`font-bold ${relatorio.faturamento >= metaFaturamentoMensal ? 'text-success' : 'text-warning'}`}>
-                {formatarPorcentagem(diferencaMeta.atingido)}
-              </span>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-muted-foreground">
+                  Você já alcançou{' '}
+                  <span className="font-semibold text-foreground">
+                    {formatarPorcentagem(diferencaMeta.atingido)}
+                  </span>{' '}
+                  da meta
+                </p>
+                {diferencaMeta.atingido >= 100 && (
+                  <span
+                    className={`text-xs px-2 py-0.5 rounded-full border font-medium ${badgeResumo.positive}`}
+                  >
+                    Meta atingida!
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="h-3 flex-1 bg-muted rounded-full overflow-hidden">
+                  <div
+                    className={cn(
+                      'h-full transition-all',
+                      corBarraPorSemantico[semanticoBarraMetaRelatorio],
+                    )}
+                    style={{ width: `${Math.min(100, Math.max(0, diferencaMeta.atingido))}%` }}
+                  />
+                </div>
+                <span className="font-bold text-lg shrink-0 text-foreground">
+                  {formatarPorcentagem(diferencaMeta.atingido)}
+                </span>
+              </div>
             </div>
+
             {diferencaMeta.faltou > 0 && (
               <div className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
-                <span className="text-sm text-muted-foreground">Faltaram</span>
+                <span className="text-sm text-muted-foreground">Quanto falta</span>
                 <span className="font-bold text-warning">{formatarMoeda(diferencaMeta.faltou)}</span>
               </div>
             )}

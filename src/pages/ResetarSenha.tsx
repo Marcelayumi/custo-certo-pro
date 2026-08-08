@@ -55,7 +55,7 @@ export default function ResetarSenha() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <ChefHat className="text-primary" size={24} />
-            <CardTitle>Nova senha</CardTitle>
+            <CardTitle className="text-xl">Nova senha</CardTitle>
           </div>
           <CardDescription>Defina uma nova senha para sua conta.</CardDescription>
         </CardHeader>

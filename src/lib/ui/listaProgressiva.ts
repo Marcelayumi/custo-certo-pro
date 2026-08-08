@@ -1,8 +1,11 @@
 /** Incremento padrão para listas de produtos em cards (Guia UX CustoCerto). */
 export const PASSO_LISTA_PRODUTOS = 3;
 
-/** Incremento para listas de ingredientes/embalagens (fora do escopo de produtos). */
-export const PASSO_LISTA_INGREDIENTES = 9;
+/** Incremento para listagem principal de produtos (tela Produtos). */
+export const PASSO_LISTA_CATALOGO_PRODUTOS = 6;
+
+/** Incremento para listas de ingredientes/embalagens. */
+export const PASSO_LISTA_INGREDIENTES = 6;
 
 /** @deprecated Use PASSO_LISTA_PRODUTOS */
 export const PASSO_LISTA = PASSO_LISTA_PRODUTOS;
@@ -76,4 +79,53 @@ export function textoMostrarMais(
   return `Mostrar mais ${quantidadeProximoPasso(restante, passo)}`;
 }
 
+export function textoMostrarMaisInsumos(
+  restante: number,
+  tipo: 'ingredientes' | 'embalagens',
+  passo: number = PASSO_LISTA_INGREDIENTES,
+): string {
+  const quantidade = quantidadeProximoPasso(restante, passo);
+  return `▼ Mostrar mais ${quantidade} ${tipo}`;
+}
+
+/** Indicador discreto acima do botão "Mostrar mais". Ex.: Mostrando 6 de 24 ingredientes */
+export function textoMostrandoInsumos(
+  mostrando: number,
+  total: number,
+  tipo: 'ingredientes' | 'embalagens',
+): string {
+  return `Mostrando ${mostrando} de ${total} ${tipo}`;
+}
+
 export const TEXTO_RECOLHER_LISTA = 'Recolher lista';
+
+export const TEXTO_MOSTRAR_MENOS_INSUMOS = '▲ Mostrar menos';
+
+export const TEXTO_MOSTRAR_MENOS_PRODUTOS = '▲ Mostrar menos';
+
+export function textoMostrarMaisProdutos(
+  restante: number,
+  passo: number = PASSO_LISTA_CATALOGO_PRODUTOS,
+): string {
+  const quantidade = quantidadeProximoPasso(restante, passo);
+  return `▼ Mostrar mais ${quantidade} produtos`;
+}
+
+/**
+ * Calcula quantos itens devem ficar visíveis para revelar o índice mais distante,
+ * respeitando quantidade inicial e incremento de expansão (ex.: 6 em 6).
+ */
+export function calcularQuantidadeVisivelParaRevelar(
+  totalItens: number,
+  indiceMaisDistante: number,
+  quantidadeInicial: number,
+  incremento: number,
+): number {
+  if (indiceMaisDistante < 0) return quantidadeInicial;
+  const necessario = indiceMaisDistante + 1;
+  if (necessario <= quantidadeInicial) return quantidadeInicial;
+  if (totalItens <= quantidadeInicial) return totalItens;
+  const extra = necessario - quantidadeInicial;
+  const passos = Math.ceil(extra / incremento);
+  return Math.min(quantidadeInicial + passos * incremento, totalItens);
+}

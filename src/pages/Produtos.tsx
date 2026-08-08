@@ -1,17 +1,38 @@
-import { useState, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Package, Save, X, AlertTriangle, Search, FileText } from 'lucide-react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Package,
+  Save,
+  X,
+  Search,
+  FileText,
+  FlaskConical,
+  ShoppingBag,
+} from 'lucide-react';
 import { CabecalhoSecaoCatalogo } from '@/components/ui/CabecalhoSecaoCatalogo';
 import { ExpandableProductSection } from '@/components/ui/ExpandableProductSection';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
-import { loadProductTaxaIds, syncProductTaxas, useProductTaxasCatalogo } from '@/hooks/useProductTaxas';
 import type { ProdutoListItem } from '@/lib/api/productMappers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { PageLoadingSkeleton } from '@/components/ui/PageLoadingSkeleton';
+import { BannerErro } from '@/components/ui/BannerErro';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda, formatarNomeExibicao, getTipoProdutoLabel } from '@/lib/formatters';
+import { formatarMoeda, formatarNomeExibicao, formatarPorcentagem, getTipoProdutoLabel } from '@/lib/formatters';
+import {
+  LABEL_BASE_PRODUCAO,
+  LABEL_BASES_PRODUCAO,
+  LABEL_PRODUTO,
+  LABEL_PRODUTO_REVENDA,
+  tipoLegadoParaCadastro,
+  type TipoProdutoCadastro,
+} from '@/lib/products/productTypePresentation';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -34,36 +55,69 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
 import { rotaPrecificacaoProduto } from '@/lib/navigation/precificacao';
 import { useProductHealth } from '@/hooks/useProductHealth';
-import { produtoEhProduzido } from '@/lib/productHealth';
+import { MARGEM_MINIMA_SAUDAVEL } from '@/lib/productHealth';
 import { PRODUTO_FICHA_VINCULADA_MSG } from '@/lib/api/apiError';
+import { GuidedStepBanner } from '@/components/onboarding/GuidedStepBanner';
+import { useGuidedCelebration } from '@/hooks/useGuidedCelebration';
+import { useInsumos, isEmbalagemInsumo } from '@/hooks/useInsumos';
+import { useTenantId } from '@/lib/auth/tenantScope';
+import {
+  deveExibirRecomendacaoIngredientes,
+  dismissRecomendacaoIngredientes,
+} from '@/lib/onboarding/produtosOnboarding';
+import {
+  deveExibirModalBaseProducao,
+  dismissModalBaseProducao,
+} from '@/lib/onboarding/modalBaseProducao';
+import { ModalRecomendacaoIngredientes } from '@/components/produtos/ModalRecomendacaoIngredientes';
+import { ProdutoSalvoConfirmacaoModal } from '@/components/produtos/ProdutoSalvoConfirmacaoModal';
+import { AssistenteInteligenteProdutos } from '@/components/produtos/AssistenteInteligenteProdutos';
+import { consumirCadastroProdutoPendente } from '@/lib/navigation/produtosCadastro';
+import { solicitarNavegacaoContextual } from '@/lib/navigation/navegacaoContextual';
+import { useGuiaNavegacaoContextual } from '@/hooks/useGuiaNavegacaoContextual';
+import {
+  construirAssistenteProdutos,
+  type PendenciaAssistenteProdutosId,
+} from '@/lib/produtos/assistenteProdutos';
+import { TooltipAjuda } from '@/components/ui/TooltipAjuda';
+import { AJUDA_BASE_PRODUCAO } from '@/lib/ajuda/conteudosProdutos';
+import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+import { useBulkSelection } from '@/hooks/useBulkSelection';
+import { BulkDeleteConfirmDialog, BulkDeleteResultDialog } from '@/components/bulkDelete/BulkDeleteDialogs';
+import { BulkSelectionToolbar } from '@/components/bulkDelete/BulkSelectionToolbar';
+import { bulkDeleteProdutos } from '@/lib/bulkDelete/api';
+import { isBulkDeleteEnabled } from '@/lib/bulkDelete/flag';
+import {
+  mensagemFeedbackBulkDelete,
+  particionarExclusaoBulk,
+} from '@/lib/bulkDelete/particionarExclusao';
+import type { BulkDeleteItemResult } from '@/lib/bulkDelete/tipos';
 
-type CategoriaProduto = 'doce' | 'salgado' | null;
+const BADGE_BASE =
+  'h-5 shrink-0 px-1.5 text-[10px] font-normal whitespace-nowrap';
 
 interface FormProduto {
   nome: string;
-  tipo: TipoProduto;
+  tipoCadastro: TipoProdutoCadastro;
   preco_venda: number;
   custo_compra: number | null;
   rendimento: number;
   unidade_rendimento: UnidadeRendimento;
-  taxas_selecionadas: string[];
   categoria: CategoriaProduto;
 }
 
 const formInicial: FormProduto = {
   nome: '',
-  tipo: 'unitario',
+  tipoCadastro: 'produto',
   preco_venda: 0,
   custo_compra: null,
   rendimento: 1,
   unidade_rendimento: 'g',
-  taxas_selecionadas: [],
   categoria: null,
 };
 
@@ -97,6 +151,48 @@ function statusParaBadge(health: import('@/lib/productHealth').ProductHealth): {
   return { label: health.labelStatus, semantico };
 }
 
+function bordaCardPorStatus(semantico: StatusSemantico): string {
+  if (semantico === 'critical') return 'border-critical-surface-foreground/30';
+  if (semantico === 'attention') return 'border-attention-surface-foreground/30';
+  if (semantico === 'positive') return 'border-positive-surface-foreground/30';
+  return 'border-border';
+}
+
+/** Ex.: 1000 g → 1 kg · 500 g → 500 g · 2000 ml → 2 litros */
+function formatarRendimentoFinal(
+  quantidade: number,
+  unidade: string | null | undefined,
+): string {
+  const q = Number(quantidade);
+  if (!Number.isFinite(q) || q <= 0) return '—';
+  const u = unidade ?? 'g';
+
+  const formatarNumero = (n: number) =>
+    Number.isInteger(n) ? String(n) : n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+
+  if (u === 'g') {
+    if (q >= 1000) {
+      const kg = q / 1000;
+      return `${formatarNumero(kg)} kg`;
+    }
+    return `${formatarNumero(q)} g`;
+  }
+
+  if (u === 'ml') {
+    if (q >= 1000) {
+      const litros = q / 1000;
+      return litros === 1 ? '1 litro' : `${formatarNumero(litros)} litros`;
+    }
+    return `${formatarNumero(q)} ml`;
+  }
+
+  if (u === 'unidade') {
+    return q === 1 ? '1 unidade' : `${formatarNumero(q)} unidades`;
+  }
+
+  return `${formatarNumero(q)} ${u}`;
+}
+
 function ordenarPorNome<T extends { nome: string }>(lista: T[]): T[] {
   return [...lista].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
 }
@@ -111,6 +207,9 @@ function agruparProduzidosPorCategoria(produtos: ProdutoListItem[]) {
 
 export default function Produtos() {
   const navigate = useNavigate();
+  const tenantId = useTenantId();
+  const { celebration, showCelebration, irParaProximo } = useGuidedCelebration();
+  const { insumos, isLoading: loadingInsumos } = useInsumos();
   const {
     produtos,
     isLoading,
@@ -125,7 +224,6 @@ export default function Produtos() {
     refetch,
     fichas,
   } = useProductCatalog('produtos');
-  const { data: taxasVendaApi = [] } = useProductTaxasCatalogo();
   const { porProdutoId: saudePorProduto, report: productHealthReport } = useProductHealth(
     produtos,
     fichas,
@@ -135,6 +233,7 @@ export default function Produtos() {
 
   const [dialogAberto, setDialogAberto] = useState(false);
   const [modalPreparoAberto, setModalPreparoAberto] = useState(false);
+  const [naoMostrarModalPreparo, setNaoMostrarModalPreparo] = useState(false);
   const [produtoEditando, setProdutoEditando] = useState<ProdutoListItem | null>(null);
   const [produtoExcluir, setProdutoExcluir] = useState<ProdutoListItem | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -142,8 +241,58 @@ export default function Produtos() {
   const [rendimentoTexto, setRendimentoTexto] = useState('1');
   const [erroRendimento, setErroRendimento] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
+  const [modalRecomendacaoAberto, setModalRecomendacaoAberto] = useState(false);
+  const [confirmacaoProdutoAberta, setConfirmacaoProdutoAberta] = useState(false);
+  const [celebracaoPrimeiroProdutoPendente, setCelebracaoPrimeiroProdutoPendente] = useState<string | null>(
+    null,
+  );
+  const [filtroAssistente, setFiltroAssistente] = useState<PendenciaAssistenteProdutosId | null>(null);
+  const bulkEnabled = isBulkDeleteEnabled();
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkExcluindo, setBulkExcluindo] = useState(false);
+  const [bulkResultado, setBulkResultado] = useState<{
+    excluidos: number;
+    falhas: BulkDeleteItemResult[];
+  } | null>(null);
+  const produtoFormScrollRef = useRef<HTMLDivElement>(null);
+  const produtoNomeInputRef = useRef<HTMLInputElement>(null);
 
-  const taxasPercentuais = taxasVendaApi;
+  const guiaOutros = useGuiaNavegacaoContextual({
+    destino: 'produtos',
+    focosAceitos: ['outros'],
+    aceitarFocoSemPayload: true,
+    onAtivar: () => {
+      setBusca('');
+      setFiltroAssistente('outros');
+    },
+  });
+
+  useEffect(() => {
+    if (guiaOutros.tick === 0) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById('secao-catalogo-outros')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [guiaOutros.tick]);
+
+  useEffect(() => {
+    if (!dialogAberto) return;
+    produtoFormScrollRef.current?.scrollTo({ top: 0 });
+  }, [dialogAberto, produtoEditando]);
+
+  const totalIngredientes = useMemo(
+    () => insumos.filter((item) => !isEmbalagemInsumo(item)).length,
+    [insumos],
+  );
+
+  useEffect(() => {
+    if (isLoading || loadingInsumos) return;
+    if (!deveExibirRecomendacaoIngredientes(tenantId, totalIngredientes)) return;
+    setModalRecomendacaoAberto(true);
+  }, [isLoading, loadingInsumos, tenantId, totalIngredientes]);
 
   const produtoExcluirTemFicha = produtoExcluir
     ? fichas.some((f) => f.produto_id === produtoExcluir.id)
@@ -169,31 +318,183 @@ export default function Produtos() {
     [produtosProduzidos],
   );
 
-  const resumoGerencial = useMemo(() => {
-    const total = produtos.length;
-    const semFicha = productHealthReport.itens.filter((i) =>
+  const idsElegiveisBulk = useMemo(() => {
+    if (filtroAssistente === 'outros') {
+      return produzidosPorCategoria.outros.map((p) => p.id);
+    }
+    return [
+      ...produzidosPorCategoria.doce,
+      ...produzidosPorCategoria.salgado,
+      ...produzidosPorCategoria.outros,
+      ...produtosPreparo,
+      ...produtosRevenda,
+    ].map((p) => p.id);
+  }, [filtroAssistente, produzidosPorCategoria, produtosPreparo, produtosRevenda]);
+
+  const [idsVisiveisPorSecao, setIdsVisiveisPorSecao] = useState<Record<string, string[]>>({});
+  const idsVisiveisBulk = useMemo(
+    () => Object.values(idsVisiveisPorSecao).flat(),
+    [idsVisiveisPorSecao],
+  );
+  const registrarVisiveisSecao = useCallback((secao: string, ids: string[]) => {
+    setIdsVisiveisPorSecao((prev) => {
+      const atual = prev[secao];
+      if (
+        atual &&
+        atual.length === ids.length &&
+        atual.every((id, i) => id === ids[i])
+      ) {
+        return prev;
+      }
+      return { ...prev, [secao]: ids };
+    });
+  }, []);
+
+  const bulk = useBulkSelection(idsElegiveisBulk, idsVisiveisBulk);
+
+  const particionamentoBulk = useMemo(() => {
+    const catalogo = [
+      ...produzidosPorCategoria.doce,
+      ...produzidosPorCategoria.salgado,
+      ...produzidosPorCategoria.outros,
+      ...produtosPreparo,
+      ...produtosRevenda,
+    ];
+    const idsComFicha = new Set(fichas.map((f) => f.produto_id));
+    return particionarExclusaoBulk({
+      itens: catalogo,
+      idsSelecionados: bulk.idsSelecionados,
+      motivoBloqueio: (p) => {
+        if (idsComFicha.has(p.id)) {
+          return 'Possui ficha técnica. Exclua a ficha técnica primeiro, se desejar remover o produto.';
+        }
+        return null;
+      },
+    });
+  }, [
+    bulk.idsSelecionados,
+    produzidosPorCategoria,
+    produtosPreparo,
+    produtosRevenda,
+    fichas,
+  ]);
+
+  const assistenteProdutos = useMemo(() => {
+    const itens = productHealthReport.itens;
+    const produtosEmRisco = itens.filter(
+      (i) => i.tipo !== 'preparo' && i.status === 'CRITICAL',
+    ).length;
+    const produtosSemFicha = itens.filter((i) =>
       i.motivosWarning.includes('ficha_tecnica_pendente'),
     ).length;
-    const todosProntos = semFicha === 0;
+    const produtosSemPreco = itens.filter((i) => {
+      if (i.tipo === 'preparo') return false;
+      if (i.motivosWarning.includes('ficha_tecnica_pendente')) return false;
+      return i.motivosWarning.includes('preco_nao_definido');
+    }).length;
+    const produtosOutros = produtos.filter(
+      (p) => (p.tipo === 'unitario' || p.tipo === 'receita') && !p.categoria,
+    ).length;
 
-    const linhas: string[] = [
-      total === 1
-        ? 'Você possui 1 produto cadastrado.'
-        : `Você possui ${total} produtos cadastrados.`,
-    ];
+    return construirAssistenteProdutos({
+      produtosEmRisco,
+      produtosSemFicha,
+      produtosSemPreco,
+      produtosOutros,
+      totalProdutos: produtos.length,
+    });
+  }, [productHealthReport, produtos]);
 
-    if (total > 0) {
-      if (todosProntos) {
-        linhas.push('Todos os produtos estão prontos para precificação.');
-      } else if (semFicha === 1) {
-        linhas.push('1 produto ainda precisa de ficha técnica.');
-      } else {
-        linhas.push(`${semFicha} produtos ainda precisam de ficha técnica.`);
+  const idsProdutosEmRisco = useMemo(
+    () =>
+      productHealthReport.itens
+        .filter((i) => i.tipo !== 'preparo' && i.status === 'CRITICAL')
+        .map((i) => i.produtoId),
+    [productHealthReport],
+  );
+
+  const idsProdutosSemPreco = useMemo(
+    () =>
+      productHealthReport.itens
+        .filter(
+          (i) =>
+            i.tipo !== 'preparo' &&
+            !i.motivosWarning.includes('ficha_tecnica_pendente') &&
+            i.motivosWarning.includes('preco_nao_definido'),
+        )
+        .map((i) => i.produtoId),
+    [productHealthReport],
+  );
+
+  const idsProdutosSemFicha = useMemo(
+    () =>
+      productHealthReport.itens
+        .filter((i) => i.motivosWarning.includes('ficha_tecnica_pendente'))
+        .map((i) => i.produtoId),
+    [productHealthReport],
+  );
+
+  const resolverPendenciaAssistente = useCallback(
+    (id: PendenciaAssistenteProdutosId) => {
+      if (id === 'em-risco') {
+        setFiltroAssistente(null);
+        navigate(
+          solicitarNavegacaoContextual({
+            origem: 'produtos',
+            pendencia: 'prejuizo',
+            destino: 'precificacao',
+            produtoIds: idsProdutosEmRisco,
+            mensagemContexto: 'Você veio de Produtos para revisar preços com risco de prejuízo.',
+            mensagemOrientacao:
+              'Revise os produtos com risco de prejuízo listados no Assistente Inteligente.',
+          }),
+        );
+        return;
       }
-    }
 
-    return linhas.join(' ');
-  }, [produtos.length, productHealthReport]);
+      if (id === 'sem-ficha') {
+        setFiltroAssistente(null);
+        navigate(
+          solicitarNavegacaoContextual({
+            origem: 'produtos',
+            pendencia: 'sem-ficha',
+            destino: 'fichas-tecnicas',
+            produtoIds: idsProdutosSemFicha,
+            mensagemOrientacao: 'Os produtos sem ficha técnica estão listados aqui.',
+          }),
+        );
+        return;
+      }
+
+      if (id === 'sem-preco') {
+        setFiltroAssistente(null);
+        navigate(
+          solicitarNavegacaoContextual({
+            origem: 'produtos',
+            pendencia: 'sem-preco',
+            destino: 'precificacao',
+            produtoIds: idsProdutosSemPreco,
+            mensagemContexto: 'Você veio de Produtos para definir preços quando quiser.',
+            mensagemOrientacao:
+              'O preço é opcional nesta fase — defina quando estiver pronto.',
+          }),
+        );
+        return;
+      }
+
+      if (id === 'outros') {
+        setBusca('');
+        setFiltroAssistente('outros');
+        window.requestAnimationFrame(() => {
+          document.getElementById('secao-catalogo-outros')?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        });
+      }
+    },
+    [navigate, idsProdutosEmRisco, idsProdutosSemFicha, idsProdutosSemPreco],
+  );
 
   const abrirDialogNovo = () => {
     setProdutoEditando(null);
@@ -203,25 +504,15 @@ export default function Produtos() {
     setDialogAberto(true);
   };
 
-  const abrirDialogEditar = async (produto: ProdutoListItem) => {
+  const abrirDialogEditar = (produto: ProdutoListItem) => {
     setProdutoEditando(produto);
-    let taxasSelecionadas: string[] = [];
-
-    try {
-      taxasSelecionadas = await loadProductTaxaIds(produto.id);
-    } catch {
-      taxasSelecionadas =
-        produto.produtos_taxas?.map((t) => t.custo_variavel_id) ?? [];
-    }
-
     setForm({
       nome: produto.nome,
-      tipo: produto.tipo as TipoProduto,
+      tipoCadastro: tipoLegadoParaCadastro(produto.tipo as TipoProduto),
       preco_venda: Number(produto.preco_venda),
       custo_compra: produto.custo_compra ? Number(produto.custo_compra) : null,
       rendimento: produto.rendimento || 1,
       unidade_rendimento: produto.unidade_rendimento ?? 'g',
-      taxas_selecionadas: taxasSelecionadas,
       categoria: produto.categoria ?? null,
     });
     setRendimentoTexto(String(produto.rendimento || 1));
@@ -229,17 +520,64 @@ export default function Produtos() {
     setDialogAberto(true);
   };
 
-  const handleTipoChange = (value: TipoProduto) => {
-    if (value === 'preparo' && form.tipo !== 'preparo') {
+  const abrirModalBaseProducao = () => {
+    setNaoMostrarModalPreparo(false);
+    setModalPreparoAberto(true);
+  };
+
+  const fecharModalBaseProducao = () => {
+    if (naoMostrarModalPreparo) {
+      dismissModalBaseProducao(tenantId);
+    }
+    setModalPreparoAberto(false);
+  };
+
+  useEffect(() => {
+    if (isLoading) return;
+    const pendente = consumirCadastroProdutoPendente();
+    if (!pendente) return;
+    setProdutoEditando(null);
+    setForm({ ...formInicial, tipoCadastro: pendente.tipoCadastro });
+    setRendimentoTexto('1');
+    setErroRendimento(null);
+    setDialogAberto(true);
+    if (pendente.tipoCadastro === 'preparo' && deveExibirModalBaseProducao(tenantId)) {
+      setNaoMostrarModalPreparo(false);
       setModalPreparoAberto(true);
     }
-    if (value === 'receita' || value === 'preparo') {
+  }, [isLoading, tenantId]);
+
+  const handleTipoChange = (value: TipoProdutoCadastro) => {
+    if (value === 'preparo') {
+      const eraOutroTipo = form.tipoCadastro !== 'preparo';
       setRendimentoTexto('1');
       setErroRendimento(null);
-      setForm({ ...form, tipo: value, rendimento: 1 });
+      setForm({ ...form, tipoCadastro: value, rendimento: 1 });
+      if (eraOutroTipo && deveExibirModalBaseProducao(tenantId)) {
+        abrirModalBaseProducao();
+      }
       return;
     }
-    setForm({ ...form, tipo: value });
+    setErroRendimento(null);
+    setForm({ ...form, tipoCadastro: value });
+  };
+
+  const liberarCelebracaoPrimeiroProduto = () => {
+    if (celebracaoPrimeiroProdutoPendente) {
+      showCelebration('primeiro_produto', { produtoId: celebracaoPrimeiroProdutoPendente });
+      setCelebracaoPrimeiroProdutoPendente(null);
+    }
+  };
+
+  const handleFecharConfirmacaoProduto = () => {
+    setConfirmacaoProdutoAberta(false);
+    liberarCelebracaoPrimeiroProduto();
+  };
+
+  const handleCadastrarOutroProduto = () => {
+    setConfirmacaoProdutoAberta(false);
+    liberarCelebracaoPrimeiroProduto();
+    abrirDialogNovo();
   };
 
   const handleRendimentoBlur = () => {
@@ -260,35 +598,45 @@ export default function Produtos() {
   };
 
   const salvar = async () => {
-    if (!form.nome.trim() || !form.tipo) return;
+    if (!form.nome.trim() || !form.tipoCadastro) return;
 
-    let rendimentoSalvar = form.rendimento;
-    if (form.tipo === 'receita' || form.tipo === 'preparo') {
+    let rendimentoSalvar = 1;
+    let tipoLegado: TipoProduto;
+
+    if (form.tipoCadastro === 'preparo') {
       const parsed = parseRendimentoInput(rendimentoTexto);
       if (parsed === null) {
-        setErroRendimento(
-          form.tipo === 'receita'
-            ? 'Informe quantas unidades a receita rende (número maior que zero).'
-            : 'Informe quanto o insumo produzido rende (número maior que zero).',
-        );
+        setErroRendimento('Informe quanto esta base para produção rende (número maior que zero).');
         return;
       }
       rendimentoSalvar = parsed;
       setForm((prev) => ({ ...prev, rendimento: parsed }));
       setRendimentoTexto(String(parsed));
+      tipoLegado = 'preparo';
+    } else if (form.tipoCadastro === 'revenda') {
+      tipoLegado = 'revenda';
+    } else if (
+      produtoEditando &&
+      (produtoEditando.tipo === 'unitario' || produtoEditando.tipo === 'receita')
+    ) {
+      tipoLegado = produtoEditando.tipo as TipoProduto;
+      rendimentoSalvar = produtoEditando.rendimento || 1;
+    } else {
+      tipoLegado = 'unitario';
+      rendimentoSalvar = 1;
     }
 
-    const semPrecoVenda = form.tipo !== 'preparo' && form.preco_venda <= 0;
+    const totalProdutosAntes = produtos.length;
     setSalvando(true);
     try {
       const dados = {
         nome: form.nome,
-        tipo: form.tipo,
-        preco_venda: form.tipo === 'preparo' ? 0 : form.preco_venda,
-        custo_compra: form.tipo === 'revenda' ? form.custo_compra : null,
-        rendimento: form.tipo === 'receita' || form.tipo === 'preparo' ? rendimentoSalvar : 1,
-        unidade_rendimento: form.tipo === 'preparo' ? form.unidade_rendimento : null,
-        categoria: form.tipo !== 'revenda' && form.tipo !== 'preparo' ? form.categoria : null,
+        tipo: tipoLegado,
+        preco_venda: form.tipoCadastro === 'preparo' ? 0 : form.preco_venda,
+        custo_compra: form.tipoCadastro === 'revenda' ? form.custo_compra : null,
+        rendimento: form.tipoCadastro === 'preparo' ? rendimentoSalvar : form.tipoCadastro === 'produto' ? rendimentoSalvar : 1,
+        unidade_rendimento: form.tipoCadastro === 'preparo' ? form.unidade_rendimento : null,
+        categoria: form.tipoCadastro !== 'revenda' && form.tipoCadastro !== 'preparo' ? form.categoria : null,
       };
 
       if (produtoEditando) {
@@ -298,29 +646,26 @@ export default function Produtos() {
           ativo: produtoEditando.ativo ?? true,
           ...dados,
         });
-        if (form.tipo !== 'preparo') {
-          await syncProductTaxas(produtoEditando.id, form.taxas_selecionadas);
-        }
+        setDialogAberto(false);
+        setForm(formInicial);
+        setRendimentoTexto('1');
+        setErroRendimento(null);
+        setProdutoEditando(null);
       } else {
         const criado = await adicionarAsync({
           ...dados,
-          skipDefaultToast: semPrecoVenda,
+          skipDefaultToast: true,
         });
-        if (form.tipo !== 'preparo') {
-          await syncProductTaxas(criado.id, form.taxas_selecionadas);
+        if (totalProdutosAntes === 0) {
+          setCelebracaoPrimeiroProdutoPendente(criado.id);
         }
-        if (semPrecoVenda) {
-          toast.success('Produto cadastrado com sucesso.', {
-            description:
-              'Você poderá definir ou simular o preço de venda na tela Precificar Produto após concluir a ficha técnica.',
-          });
-        }
+        setDialogAberto(false);
+        setForm(formInicial);
+        setRendimentoTexto('1');
+        setErroRendimento(null);
+        setProdutoEditando(null);
+        setConfirmacaoProdutoAberta(true);
       }
-      setDialogAberto(false);
-      setForm(formInicial);
-      setRendimentoTexto('1');
-      setErroRendimento(null);
-      setProdutoEditando(null);
     } finally {
       setSalvando(false);
     }
@@ -336,13 +681,38 @@ export default function Produtos() {
     }
   };
 
-  const toggleTaxa = (taxaId: string) => {
-    setForm(prev => ({
-      ...prev,
-      taxas_selecionadas: prev.taxas_selecionadas.includes(taxaId)
-        ? prev.taxas_selecionadas.filter(id => id !== taxaId)
-        : [...prev.taxas_selecionadas, taxaId]
-    }));
+  const executarBulkDelete = async () => {
+    const ids = particionamentoBulk.liberados.map((p) => p.id);
+    if (ids.length === 0) {
+      setBulkConfirmOpen(false);
+      return;
+    }
+    setBulkExcluindo(true);
+    try {
+      const res = await bulkDeleteProdutos({ ids });
+      await refetch();
+      setBulkConfirmOpen(false);
+      bulk.cancelar();
+      setBulkResultado({
+        excluidos: res.excluidos,
+        falhas: [
+          ...particionamentoBulk.bloqueados.map((b) => ({
+            id: b.id,
+            nome: b.nome,
+            excluido: false,
+            mensagemErro: b.motivo,
+          })),
+          ...res.itens.filter((i) => !i.excluido),
+        ],
+      });
+      toast.success(
+        mensagemFeedbackBulkDelete(res.excluidos, res.falhas + particionamentoBulk.bloqueados.length, 'produto'),
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível excluir em massa.');
+    } finally {
+      setBulkExcluindo(false);
+    }
   };
 
   const irParaPrecificacao = (produtoId: string, event: React.MouseEvent) => {
@@ -352,87 +722,180 @@ export default function Produtos() {
 
   const renderProdutoCard = (produto: ProdutoListItem) => {
     const saude = saudePorProduto.get(produto.id);
-    const status = saude ? statusParaBadge(saude) : { label: 'Informação pendente', semantico: 'attention' as StatusSemantico };
+    const status = saude
+      ? statusParaBadge(saude)
+      : { label: 'Informação pendente', semantico: 'attention' as StatusSemantico };
     const precisaFicha = saude?.motivosWarning.includes('ficha_tecnica_pendente') ?? false;
+    const emRisco = saude?.status === 'CRITICAL';
     const precoVenda = Number(produto.preco_venda);
-    
+    const precoDefinido = precoVenda > 0;
+    const custoCompra = produto.custo_compra != null ? Number(produto.custo_compra) : null;
+    const isRevenda = produto.tipo === 'revenda';
+    const isPreparo = produto.tipo === 'preparo';
+
+    const margemRevenda =
+      isRevenda && precoDefinido && custoCompra != null && custoCompra > 0
+        ? ((precoVenda - custoCompra) / precoVenda) * 100
+        : saude?.margemClassificacao !== 'INDEFINIDA'
+          ? saude?.margemPercentual
+          : null;
+
+    const corMargem =
+      margemRevenda == null
+        ? 'text-muted-foreground'
+        : margemRevenda < 0
+          ? 'text-critical-surface-foreground'
+          : margemRevenda < MARGEM_MINIMA_SAUDAVEL
+            ? 'text-attention-surface-foreground'
+            : 'text-positive-surface-foreground';
+
     return (
-      <Card 
-        key={produto.id} 
-        className={`animate-fade-in cursor-pointer transition-all hover:shadow-md hover:border-primary/50 ${
-          saude?.status === 'CRITICAL'
-            ? 'border-critical-surface-foreground/30'
-            : precisaFicha
-              ? 'border-attention-surface-foreground/30'
-              : ''
-        }`}
-        onClick={() => abrirDialogEditar(produto)}
+      <Card
+        key={produto.id}
+        className={cn(
+          'animate-fade-in cursor-pointer transition-all hover:shadow-md hover:border-primary/40',
+          bordaCardPorStatus(status.semantico),
+          bulk.modoSelecao &&
+            bulk.selecionados.has(produto.id) &&
+            'ring-2 ring-primary/60 border-primary/50',
+        )}
+        onClick={() => {
+          if (bulk.modoSelecao) {
+            bulk.toggle(produto.id);
+            return;
+          }
+          abrirDialogEditar(produto);
+        }}
       >
         <CardContent className="pt-4 pb-3">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-start gap-2 flex-1 min-w-0">
+              {bulkEnabled && bulk.modoSelecao ? (
+                <div
+                  className="shrink-0 pt-0.5"
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <Checkbox
+                    checked={bulk.selecionados.has(produto.id)}
+                    onCheckedChange={() => bulk.toggle(produto.id)}
+                    aria-label={`Selecionar ${formatarNomeExibicao(produto.nome)}`}
+                  />
+                </div>
+              ) : null}
+              <div className="flex-1 min-w-0 space-y-2">
               <p className="font-medium truncate">{formatarNomeExibicao(produto.nome)}</p>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge
-                  variant="outline"
-                  className={`text-[10px] font-normal whitespace-nowrap ${badgeSemantico.neutral}`}
-                >
+                <Badge variant="outline" className={cn(BADGE_BASE, badgeSemantico.neutral)}>
                   {getTipoProdutoLabel(produto.tipo)}
                 </Badge>
-                <Badge
-                  variant="outline"
-                  className={`text-[10px] font-normal whitespace-nowrap ${badgeSemantico[status.semantico]}`}
-                >
-                  {status.semantico === 'positive' ? '✓ ' : ''}{status.label}
+                <Badge variant="outline" className={cn(BADGE_BASE, badgeSemantico[status.semantico])}>
+                  {status.semantico === 'positive' ? '✓ ' : ''}
+                  {status.label}
                 </Badge>
               </div>
 
+              {precisaFicha && (
+                <div className="space-y-0.5 text-xs leading-relaxed text-muted-foreground">
+                  <p>Este produto ainda não possui ficha técnica.</p>
+                  <p>Sem ficha técnica o custo real não pode ser calculado.</p>
+                </div>
+              )}
+
+              {emRisco && !precisaFicha && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Este produto está sendo vendido abaixo da margem recomendada.
+                </p>
+              )}
+
               <div className="pt-0.5" onClick={(e) => e.stopPropagation()}>
-                {produto.tipo !== 'preparo' ? (
-                  precoVenda > 0 ? (
-                    <div className="space-y-1.5">
+                {isPreparo ? (
+                  <div className="rounded-lg border border-neutral-surface-foreground/15 bg-neutral-surface/40 px-3 py-2">
+                    <p className="text-[11px] text-muted-foreground">Rendimento final</p>
+                    <p className="text-sm font-semibold tabular-nums text-foreground mt-0.5">
+                      {formatarRendimentoFinal(
+                        Number(produto.rendimento),
+                        produto.unidade_rendimento,
+                      )}
+                    </p>
+                  </div>
+                ) : isRevenda && precoDefinido ? (
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs text-muted-foreground">Preço de compra</span>
+                      <span className="text-sm font-medium tabular-nums">
+                        {custoCompra != null && custoCompra > 0 ? formatarMoeda(custoCompra) : '—'}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs text-muted-foreground">Preço de venda</span>
+                      <span className="text-sm font-semibold tabular-nums">{formatarMoeda(precoVenda)}</span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs text-muted-foreground">Margem</span>
+                      <span className={cn('text-sm font-semibold tabular-nums', corMargem)}>
+                        {margemRevenda != null ? formatarPorcentagem(margemRevenda) : '—'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => irParaPrecificacao(produto.id, e)}
+                      className="text-xs text-primary hover:text-primary/80 hover:underline inline-flex items-center gap-1 font-medium"
+                    >
+                      Revisar na Precificação →
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {precoDefinido && (
                       <div className="flex items-baseline justify-between gap-3">
                         <span className="text-xs text-muted-foreground">Preço de venda</span>
-                        <span className="text-sm font-semibold">{formatarMoeda(precoVenda)}</span>
+                        <span className="text-sm font-semibold tabular-nums">{formatarMoeda(precoVenda)}</span>
                       </div>
+                    )}
+                    {!precisaFicha && (
                       <button
                         type="button"
                         onClick={(e) => irParaPrecificacao(produto.id, e)}
                         className="text-xs text-primary hover:text-primary/80 hover:underline inline-flex items-center gap-1 font-medium"
                       >
-                        <Pencil size={12} />
-                        Revisar na Precificação →
+                        {precoDefinido
+                          ? 'Revisar na Precificação →'
+                          : 'Definir preço na Precificação →'}
                       </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={(e) => irParaPrecificacao(produto.id, e)}
-                      className={`w-full text-left rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${badgeSemantico.attention} hover:opacity-90`}
-                    >
-                      💰 Definir preço de venda →
-                    </button>
-                  )
-                ) : (
-                  <span className="text-xs text-muted-foreground">
-                    Rendimento: {produto.rendimento} {produto.unidade_rendimento === 'unidade' ? 'un' : produto.unidade_rendimento ?? 'g'}
-                  </span>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
+            </div>
 
             <div className="flex gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => abrirDialogEditar(produto)}>
-                <Pencil size={16} />
+              {!bulk.modoSelecao ? (
+                <>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => abrirDialogEditar(produto)}
+              >
+                <Pencil size={16} strokeWidth={1.75} />
               </Button>
-              <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setProdutoExcluir(produto)}>
-                <Trash2 size={16} />
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-destructive hover:text-destructive"
+                onClick={() => setProdutoExcluir(produto)}
+              >
+                <Trash2 size={16} strokeWidth={1.75} />
               </Button>
+                </>
+              ) : null}
             </div>
           </div>
 
-          {precisaFicha && (
+          {precisaFicha && !bulk.modoSelecao && (
             <div className="pt-3 mt-3 border-t border-border" onClick={(e) => e.stopPropagation()}>
               <Button
                 variant="outline"
@@ -440,7 +903,7 @@ export default function Produtos() {
                 className="w-full text-xs border-attention-surface-foreground/40 bg-background text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
                 onClick={() => navigate('/fichas-tecnicas')}
               >
-                <FileText size={14} className="mr-2" />
+                <FileText size={14} strokeWidth={1.75} className="mr-2" />
                 Criar ficha técnica
               </Button>
             </div>
@@ -451,42 +914,45 @@ export default function Produtos() {
   };
 
   if (isLoading) {
-    return (
-      <div className="space-y-6 animate-fade-in">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-10 w-40" />
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-48" />
-          ))}
-        </div>
-      </div>
-    );
+    return <PageLoadingSkeleton />;
   }
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="page-header mb-0">Produtos</h1>
-        <Button onClick={abrirDialogNovo}>
-          <Plus size={18} className="mr-2" />
-          Novo Produto
-        </Button>
-      </div>
+      <PageHeader
+        titulo="Produtos"
+        acao={
+          <div className="flex flex-wrap items-center gap-2">
+            {bulkEnabled ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => (bulk.modoSelecao ? bulk.cancelar() : bulk.ativar())}
+              >
+                {bulk.modoSelecao ? 'Cancelar seleção' : 'Selecionar itens'}
+              </Button>
+            ) : null}
+            <Button onClick={abrirDialogNovo}>
+              <Plus size={18} className="mr-2" />
+              Novo Produto
+            </Button>
+          </div>
+        }
+      />
+
+      {celebration && (
+        <GuidedStepBanner celebration={celebration} onContinuar={irParaProximo} />
+      )}
 
       {isOffline && errorMessage && (
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-lg border border-critical-surface-foreground/30 bg-background text-sm">
-          <div className="flex items-start gap-2 flex-1">
-            <AlertTriangle className="h-4 w-4 text-critical-surface-foreground shrink-0 mt-0.5" />
-            <p className="text-critical-surface-foreground">{errorMessage}</p>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            Tentar novamente
-          </Button>
-        </div>
+        <BannerErro mensagem={errorMessage} onRetry={() => refetch()} />
       )}
+
+      <AssistenteInteligenteProdutos
+        resumo={assistenteProdutos}
+        onResolverPendencia={resolverPendenciaAssistente}
+      />
 
       {produtos.length === 0 && !isOffline ? (
         <EmptyState
@@ -498,19 +964,50 @@ export default function Produtos() {
             onClick: abrirDialogNovo,
           }}
         />
-      ) : (
-        <div className="space-y-6">
-          <p className="text-sm text-muted-foreground">{resumoGerencial}</p>
+      ) : produtos.length > 0 ? (
+        <div className="space-y-8">
+          {filtroAssistente === 'outros' ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <p className="text-muted-foreground">
+                Exibindo apenas produtos classificados como &quot;Outros&quot;.
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-primary"
+                onClick={() => setFiltroAssistente(null)}
+              >
+                Exibir todos
+              </Button>
+            </div>
+          ) : null}
 
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" size={18} />
             <Input
               placeholder="Buscar produto pelo nome..."
               value={busca}
-              onChange={(e) => setBusca(e.target.value)}
+              onChange={(e) => {
+                setFiltroAssistente(null);
+                setBusca(e.target.value);
+              }}
               className="pl-10 bg-background"
             />
           </div>
+
+          {bulkEnabled && bulk.modoSelecao ? (
+            <BulkSelectionToolbar
+              quantidade={bulk.quantidade}
+              totalVisiveis={bulk.totalVisiveis}
+              rotuloItens="produtos"
+              excluindo={bulkExcluindo}
+              onSelecionarTodosVisiveis={bulk.selecionarTodosVisiveis}
+              onLimparSelecao={bulk.desmarcarTodos}
+              onExcluir={() => setBulkConfirmOpen(true)}
+              onCancelar={bulk.cancelar}
+            />
+          ) : null}
 
           {produzidosPorCategoria.doce.length === 0 &&
             produzidosPorCategoria.salgado.length === 0 &&
@@ -518,45 +1015,58 @@ export default function Produtos() {
             produtosRevenda.length === 0 &&
             produtosPreparo.length === 0 &&
             buscaAtiva && (
-            <div className="text-center py-8 text-muted-foreground">
-              <Search size={32} className="mx-auto mb-2 opacity-50" />
-              <p>Nenhum produto encontrado para &quot;{busca}&quot;. Tente outro termo.</p>
-            </div>
+            <EmptyState
+              variant="inline"
+              icon={Search}
+              titulo={`Nenhum produto encontrado para "${busca}"`}
+              descricao="Tente outro termo ou limpe o campo de busca."
+            />
           )}
 
-          {produzidosPorCategoria.doce.length > 0 && (
+          {filtroAssistente !== 'outros' && produzidosPorCategoria.doce.length > 0 && (
             <ExpandableProductSection
-              className="space-y-4"
               cabecalho={
-                <CabecalhoSecaoCatalogo emoji="🍰" titulo="Doces" contador={produzidosPorCategoria.doce.length} />
+                <CabecalhoSecaoCatalogo
+                  categoria="doce"
+                  titulo="Doces"
+                  contador={produzidosPorCategoria.doce.length}
+                />
               }
               itens={produzidosPorCategoria.doce}
               buscaAtiva={buscaAtiva}
               renderItem={renderProdutoCard}
               getItemKey={(produto) => produto.id}
+              getItemId={(produto) => produto.id}
+              onItensVisiveisChange={(ids) => registrarVisiveisSecao('doce', ids)}
+              estiloCatalogo
             />
           )}
 
-          {produzidosPorCategoria.salgado.length > 0 && (
+          {filtroAssistente !== 'outros' && produzidosPorCategoria.salgado.length > 0 && (
             <ExpandableProductSection
-              className="space-y-4"
               cabecalho={
-                <CabecalhoSecaoCatalogo emoji="🥟" titulo="Salgados" contador={produzidosPorCategoria.salgado.length} />
+                <CabecalhoSecaoCatalogo
+                  categoria="salgado"
+                  titulo="Salgados"
+                  contador={produzidosPorCategoria.salgado.length}
+                />
               }
               itens={produzidosPorCategoria.salgado}
               buscaAtiva={buscaAtiva}
               renderItem={renderProdutoCard}
               getItemKey={(produto) => produto.id}
+              getItemId={(produto) => produto.id}
+              onItensVisiveisChange={(ids) => registrarVisiveisSecao('salgado', ids)}
+              estiloCatalogo
             />
           )}
 
-          {produtosPreparo.length > 0 && (
+          {filtroAssistente !== 'outros' && produtosPreparo.length > 0 && (
             <ExpandableProductSection
-              className="space-y-4"
               cabecalho={
                 <CabecalhoSecaoCatalogo
-                  emoji="🧪"
-                  titulo="Insumos Produzidos"
+                  categoria="preparo"
+                  titulo={LABEL_BASES_PRODUCAO}
                   contador={produtosPreparo.length}
                   rotuloContador="itens"
                 />
@@ -565,15 +1075,17 @@ export default function Produtos() {
               buscaAtiva={buscaAtiva}
               renderItem={renderProdutoCard}
               getItemKey={(produto) => produto.id}
+              getItemId={(produto) => produto.id}
+              onItensVisiveisChange={(ids) => registrarVisiveisSecao('preparo', ids)}
+              estiloCatalogo
             />
           )}
 
-          {produtosRevenda.length > 0 && (
+          {filtroAssistente !== 'outros' && produtosRevenda.length > 0 && (
             <ExpandableProductSection
-              className="space-y-4"
               cabecalho={
                 <CabecalhoSecaoCatalogo
-                  emoji="🛒"
+                  categoria="revenda"
                   titulo="Produtos para Revenda"
                   contador={produtosRevenda.length}
                 />
@@ -582,36 +1094,70 @@ export default function Produtos() {
               buscaAtiva={buscaAtiva}
               renderItem={renderProdutoCard}
               getItemKey={(produto) => produto.id}
+              getItemId={(produto) => produto.id}
+              onItensVisiveisChange={(ids) => registrarVisiveisSecao('revenda', ids)}
+              estiloCatalogo
             />
           )}
 
           {produzidosPorCategoria.outros.length > 0 && (
-            <ExpandableProductSection
-              className="space-y-4"
-              cabecalho={
-                <CabecalhoSecaoCatalogo emoji="📦" titulo="Outros" contador={produzidosPorCategoria.outros.length} />
-              }
-              itens={produzidosPorCategoria.outros}
-              buscaAtiva={buscaAtiva}
-              renderItem={renderProdutoCard}
-              getItemKey={(produto) => produto.id}
-            />
+            <div id="secao-catalogo-outros" className="scroll-mt-6">
+              <ExpandableProductSection
+                cabecalho={
+                  <CabecalhoSecaoCatalogo
+                    categoria="outros"
+                    titulo="Outros"
+                    contador={produzidosPorCategoria.outros.length}
+                    aviso={
+                      <>
+                        Existem produtos classificados como &quot;Outros&quot;. Sempre que possível utilize
+                        categorias específicas para melhorar os relatórios.
+                      </>
+                    }
+                  />
+                }
+                itens={produzidosPorCategoria.outros}
+                buscaAtiva={buscaAtiva}
+                renderItem={renderProdutoCard}
+                getItemKey={(produto) => produto.id}
+                getItemId={(produto) => produto.id}
+                onItensVisiveisChange={(ids) => registrarVisiveisSecao('outros', ids)}
+                estiloCatalogo
+              />
+            </div>
           )}
         </div>
-      )}
+      ) : null}
 
-      {/* Dialog de Cadastro/Edição - SEM tempo de produção */}
+      {/* Dialog de Cadastro/Edição */}
       <Dialog open={dialogAberto} onOpenChange={setDialogAberto}>
-        <DialogContent className="sm:max-w-lg bg-card max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent
+          className="w-[calc(100%-2rem)] sm:max-w-lg max-h-[calc(100vh-2rem)] !flex flex-col gap-0 overflow-hidden bg-card p-0"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            window.requestAnimationFrame(() => {
+              produtoFormScrollRef.current?.scrollTo({ top: 0 });
+              produtoNomeInputRef.current?.focus({ preventScroll: true });
+            });
+          }}
+        >
+          <DialogHeader className="shrink-0 space-y-1.5 px-6 pb-3 pt-6 text-left">
             <DialogTitle>
               {produtoEditando ? 'Editar Produto' : 'Novo Produto'}
             </DialogTitle>
+            <DialogDescription>
+              Informe exatamente os dados do produto.
+            </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div
+            ref={produtoFormScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6"
+          >
+          <div className="space-y-4 py-2">
             <div>
               <Label className="input-label">Nome do Produto</Label>
               <Input
+                ref={produtoNomeInputRef}
                 placeholder="Ex: Açaí 500ml"
                 value={form.nome}
                 onChange={(e) => setForm({ ...form, nome: e.target.value })}
@@ -622,77 +1168,109 @@ export default function Produtos() {
             <div>
               <Label className="input-label">Tipo de Produto</Label>
               <RadioGroup 
-                value={form.tipo} 
-                onValueChange={(value: TipoProduto) => handleTipoChange(value)}
+                value={form.tipoCadastro} 
+                onValueChange={(value: TipoProdutoCadastro) => handleTipoChange(value)}
                 className="mt-2 space-y-2"
               >
-                <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background">
-                  <RadioGroupItem value="unitario" id="unitario" />
-                  <div className="flex-1">
-                    <Label htmlFor="unitario" className="cursor-pointer font-medium">Produzido unitário</Label>
+                <label
+                  htmlFor="produto"
+                  className={cn(
+                    'flex items-start gap-3 p-3 rounded-lg border bg-background cursor-pointer transition-colors',
+                    form.tipoCadastro === 'produto'
+                      ? 'border-primary bg-primary/5 shadow-sm'
+                      : 'hover:border-primary/40',
+                  )}
+                >
+                  <RadioGroupItem value="produto" id="produto" className="mt-0.5" />
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-surface-foreground/15 bg-neutral-surface/40 text-muted-foreground">
+                    <Package size={16} strokeWidth={1.75} aria-hidden />
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <span className="font-medium text-sm">{LABEL_PRODUTO}</span>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Ideal para produtos vendidos por unidade (ex.: potes, fatias, porções individuais).
+                      Produzido internamente para venda ao cliente.
                     </p>
                   </div>
-                </div>
-                <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background">
-                  <RadioGroupItem value="receita" id="receita" />
-                  <div className="flex-1">
-                    <Label htmlFor="receita" className="cursor-pointer font-medium">Produzido por receita (lote)</Label>
+                </label>
+                <label
+                  htmlFor="preparo"
+                  className={cn(
+                    'flex items-start gap-3 p-3 rounded-lg border bg-background cursor-pointer transition-colors',
+                    form.tipoCadastro === 'preparo'
+                      ? 'border-primary bg-primary/5 shadow-sm'
+                      : 'hover:border-primary/40',
+                  )}
+                >
+                  <RadioGroupItem value="preparo" id="preparo" className="mt-0.5" />
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-surface-foreground/15 bg-neutral-surface/40 text-muted-foreground">
+                    <FlaskConical size={16} strokeWidth={1.75} aria-hidden />
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-medium text-sm">{LABEL_BASE_PRODUCAO}</span>
+                      <span
+                        className="inline-flex"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                      >
+                        <TooltipAjuda {...AJUDA_BASE_PRODUCAO} side="right" />
+                      </span>
+                    </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Você produz uma receita inteira que rende várias unidades (ex.: um bolo inteiro vendido em fatias).
+                      Preparação usada na fabricação de outros produtos.
                     </p>
                   </div>
-                </div>
-                <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background">
-                  <RadioGroupItem value="preparo" id="preparo" />
-                  <div className="flex-1">
-                    <Label htmlFor="preparo" className="cursor-pointer font-medium">Insumo Produzido</Label>
+                </label>
+                <label
+                  htmlFor="revenda"
+                  className={cn(
+                    'flex items-start gap-3 p-3 rounded-lg border bg-background cursor-pointer transition-colors',
+                    form.tipoCadastro === 'revenda'
+                      ? 'border-primary bg-primary/5 shadow-sm'
+                      : 'hover:border-primary/40',
+                  )}
+                >
+                  <RadioGroupItem value="revenda" id="revenda" className="mt-0.5" />
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-surface-foreground/15 bg-neutral-surface/40 text-muted-foreground">
+                    <ShoppingBag size={16} strokeWidth={1.75} aria-hidden />
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <span className="font-medium text-sm">{LABEL_PRODUTO_REVENDA}</span>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Preparações produzidas internamente e reutilizadas em outras fichas técnicas (ex.: brigadeiro, ganache, caldas).
+                      Comprado pronto para comercialização. Sem ficha técnica.
                     </p>
                   </div>
-                </div>
-                <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background">
-                  <RadioGroupItem value="revenda" id="revenda" />
-                  <div className="flex-1">
-                    <Label htmlFor="revenda" className="cursor-pointer font-medium">Comprado para revenda</Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Produtos prontos que você apenas revende (ex.: bebidas, salgados prontos).
-                    </p>
-                    <p className="text-xs font-medium text-foreground mt-1.5">
-                      Você apenas compra e revende este produto. Não é necessário criar ficha técnica.
-                    </p>
-                  </div>
-                </div>
+                </label>
               </RadioGroup>
             </div>
 
-            {form.tipo !== 'revenda' && form.tipo !== 'preparo' && (
-              <div>
-                <Label className="input-label">Categoria</Label>
+            {form.tipoCadastro === 'produto' && (
+              <div className="space-y-2 rounded-xl border border-primary/20 border-l-4 border-l-primary bg-primary/5 px-4 py-4">
+                <Label className="text-base font-semibold text-foreground">Categoria</Label>
                 <Select 
                   value={form.categoria || ''} 
                   onValueChange={(value: string) => setForm({ ...form, categoria: value as CategoriaProduto })}
                 >
                   <SelectTrigger className="bg-background">
-                    <SelectValue placeholder="Ajuda a separar relatórios entre doce e salgado" />
+                    <SelectValue placeholder="Selecione uma categoria" />
                   </SelectTrigger>
                   <SelectContent className="bg-popover border shadow-lg">
-                    <SelectItem value="doce">🍰 Doce</SelectItem>
-                    <SelectItem value="salgado">🧀 Salgado</SelectItem>
+                    <SelectItem value="doce">Doce</SelectItem>
+                    <SelectItem value="salgado">Salgado</SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  Esta categoria será utilizada para organizar seus produtos e gerar análises nos relatórios.
+                <p className="text-xs text-muted-foreground">
+                  Organiza o produto nos relatórios de vendas e lucratividade.
                 </p>
               </div>
             )}
 
-            {form.tipo === 'preparo' && (
+            {form.tipoCadastro === 'preparo' && (
               <div className="space-y-3">
                 <div>
-                  <Label className="input-label">Quanto este insumo produzido rende?</Label>
+                  <Label className="input-label">Quanto esta base para produção rende?</Label>
                   <Input
                     type="number"
                     placeholder="Ex: 4200 (gramas de brigadeiro)"
@@ -725,34 +1303,13 @@ export default function Produtos() {
                     </SelectContent>
                   </Select>
                   <p className="text-[11px] text-muted-foreground mt-1">
-                    Depois de montar a ficha técnica do insumo produzido, o sistema calculará o custo por {form.unidade_rendimento === 'unidade' ? 'unidade' : form.unidade_rendimento}.
+                    Após a ficha técnica, o custo será calculado por {form.unidade_rendimento === 'unidade' ? 'unidade' : form.unidade_rendimento}.
                   </p>
                 </div>
               </div>
             )}
 
-            {form.tipo === 'receita' && (
-              <div>
-                <Label className="input-label">Quantas unidades essa receita rende?</Label>
-                <Input
-                  type="number"
-                  placeholder="Ex: 10 (um bolo que vira 10 fatias)"
-                  value={rendimentoTexto}
-                  onChange={(e) => {
-                    setRendimentoTexto(e.target.value);
-                    setErroRendimento(null);
-                  }}
-                  onBlur={handleRendimentoBlur}
-                  className="bg-background"
-                  step="any"
-                />
-                {erroRendimento && (
-                  <p className="text-xs text-critical-surface-foreground mt-1">{erroRendimento}</p>
-                )}
-              </div>
-            )}
-
-            {form.tipo === 'revenda' && (
+            {form.tipoCadastro === 'revenda' && (
               <div>
                 <Label className="input-label">Quanto você paga por unidade?</Label>
                 <InputMoeda
@@ -762,12 +1319,12 @@ export default function Produtos() {
                   className="bg-background"
                 />
                 <p className="text-[11px] text-muted-foreground mt-1">
-                  Informe quanto você paga em cada unidade vendida (ex.: 1 lata, 1 garrafa).
+                  Informe o valor pago por cada unidade vendida.
                 </p>
               </div>
             )}
 
-            {form.tipo !== 'preparo' && (
+            {form.tipoCadastro !== 'preparo' && (
             <div>
               <Label className="input-label">Preço de venda (opcional)</Label>
               <InputMoeda
@@ -779,48 +1336,29 @@ export default function Produtos() {
               <div className={`mt-2 rounded-lg border p-3 text-xs leading-relaxed ${badgeSemantico.attention}`}>
                 <p className="font-medium">Ainda não sabe quanto cobrar?</p>
                 <p className="mt-1">
-                  Depois de concluir a ficha técnica, o CustoCerto poderá sugerir um preço de venda e permitir
-                  simulações na tela de Precificar Produto.
+                  Após a ficha técnica, o CustoCerto poderá sugerir o preço na Precificação.
                 </p>
               </div>
             </div>
             )}
-
-            {form.tipo !== 'preparo' && taxasPercentuais.length > 0 && (
-              <div>
-                <Label className="input-label">Taxas aplicáveis</Label>
-                <div className="space-y-2 mt-2">
-                  {taxasPercentuais.map((taxa) => (
-                    <div key={taxa.id} className="flex items-center space-x-2">
-                      <Checkbox
-                        id={taxa.id}
-                        checked={form.taxas_selecionadas.includes(taxa.id)}
-                        onCheckedChange={() => toggleTaxa(taxa.id)}
-                      />
-                      <Label htmlFor={taxa.id} className="cursor-pointer text-sm">
-                        {taxa.nome} ({taxa.valor}%)
-                      </Label>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
-          <DialogFooter>
+          </div>
+          <DialogFooter className="shrink-0 gap-2 border-t bg-card px-6 py-4 sm:justify-end">
             <Button variant="outline" onClick={() => setDialogAberto(false)}>
-              <X size={16} className="mr-2" />
+              <X size={16} strokeWidth={1.75} className="mr-2" />
               Cancelar
             </Button>
             <Button
+              className="min-w-[8.5rem]"
               onClick={salvar}
               disabled={!form.nome.trim() || adicionando || atualizando || salvando || removendo}
             >
-              <Save size={16} className="mr-2" />
+              <Save size={16} strokeWidth={1.75} className="mr-2" />
               {salvando || adicionando || atualizando
                 ? 'Salvando...'
                 : produtoEditando
                   ? 'Salvar'
-                  : 'Adicionar'}
+                  : 'Cadastrar'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -859,38 +1397,141 @@ export default function Produtos() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <Dialog open={modalPreparoAberto} onOpenChange={setModalPreparoAberto}>
+      <Dialog
+        open={modalPreparoAberto}
+        onOpenChange={(aberto) => {
+          if (!aberto) fecharModalBaseProducao();
+        }}
+      >
         <DialogContent className="sm:max-w-md bg-card">
           <DialogHeader>
-            <DialogTitle>O que é um Insumo Produzido?</DialogTitle>
+            <DialogTitle>O que é uma {LABEL_BASE_PRODUCAO}?</DialogTitle>
             <DialogDescription asChild>
               <div className="space-y-3 text-sm text-muted-foreground pt-2">
                 <p>
-                  Insumos produzidos são preparações feitas internamente em maior quantidade e utilizadas na fabricação de outros produtos.
+                  Bases para produção são preparações feitas internamente e utilizadas na fabricação de outros produtos.
                 </p>
                 <p className="font-medium text-foreground">Exemplos:</p>
                 <ul className="list-disc pl-5 space-y-1">
+                  <li>Massa de pizza</li>
                   <li>Brigadeiro</li>
-                  <li>Chantininho</li>
                   <li>Ganache</li>
+                  <li>Recheios</li>
                   <li>Caldas</li>
-                  <li>Molhos</li>
                   <li>Cremes</li>
-                  <li>Massas</li>
+                  <li>Molhos</li>
                   <li>Frango desfiado</li>
                   <li>Carne temperada</li>
                 </ul>
                 <p>
-                  Depois de cadastrar um insumo produzido, ele poderá ser reutilizado em diversas fichas técnicas apenas informando a quantidade utilizada.
+                  Depois de cadastrar uma base para produção, ela poderá ser reutilizada em diversas fichas técnicas apenas informando a quantidade utilizada.
                 </p>
               </div>
             </DialogDescription>
           </DialogHeader>
+          <div className="flex items-center space-x-2 px-1">
+            <Checkbox
+              id="nao-mostrar-modal-preparo"
+              checked={naoMostrarModalPreparo}
+              onCheckedChange={(checked) => setNaoMostrarModalPreparo(checked === true)}
+            />
+            <Label htmlFor="nao-mostrar-modal-preparo" className="cursor-pointer text-sm font-normal text-muted-foreground">
+              Não mostrar novamente
+            </Label>
+          </div>
           <DialogFooter>
-            <Button onClick={() => setModalPreparoAberto(false)}>Entendi</Button>
+            <Button onClick={fecharModalBaseProducao}>Entendi</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ProdutoSalvoConfirmacaoModal
+        aberto={confirmacaoProdutoAberta}
+        onAbertoChange={setConfirmacaoProdutoAberta}
+        onCadastrarOutro={handleCadastrarOutroProduto}
+        onFechar={handleFecharConfirmacaoProduto}
+      />
+
+      <ModalRecomendacaoIngredientes
+        aberto={modalRecomendacaoAberto}
+        onAbertoChange={setModalRecomendacaoAberto}
+        onCadastrarIngredientes={() => {
+          setModalRecomendacaoAberto(false);
+          navigate('/ingredientes');
+        }}
+        onContinuarProdutos={() => {
+          dismissRecomendacaoIngredientes(tenantId);
+          setModalRecomendacaoAberto(false);
+        }}
+      />
+
+      {bulkEnabled ? (
+        <>
+          <BulkDeleteConfirmDialog
+            aberto={bulkConfirmOpen}
+            onAbertoChange={setBulkConfirmOpen}
+            titulo={
+              particionamentoBulk.liberados.length > 0
+                ? `Excluir ${particionamentoBulk.liberados.length} ${particionamentoBulk.liberados.length === 1 ? 'produto' : 'produtos'}?`
+                : 'Nenhum produto pode ser excluído'
+            }
+            descricao={
+              <>
+                <p>
+                  Você selecionou {bulk.quantidade} produto{bulk.quantidade === 1 ? '' : 's'}.
+                  {particionamentoBulk.liberados.length > 0
+                    ? ' Esta ação não poderá ser desfeita.'
+                    : ''}
+                </p>
+                {particionamentoBulk.liberados.length > 0 ? (
+                  <p>
+                    <strong className="text-foreground">
+                      {particionamentoBulk.liberados.length}
+                    </strong>{' '}
+                    {particionamentoBulk.liberados.length === 1
+                      ? 'produto pode ser excluído'
+                      : 'produtos podem ser excluídos'}
+                    .
+                  </p>
+                ) : null}
+                {particionamentoBulk.bloqueados.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <p>
+                      <strong className="text-foreground">
+                        {particionamentoBulk.bloqueados.length}
+                      </strong>{' '}
+                      {particionamentoBulk.bloqueados.length === 1
+                        ? 'produto possui vínculo e não pode ser excluído'
+                        : 'produtos possuem vínculo e não podem ser excluídos'}
+                      :
+                    </p>
+                    <ul className="max-h-36 overflow-y-auto rounded-md border bg-muted/20 p-2 text-xs space-y-1">
+                      {particionamentoBulk.bloqueados.map((b) => (
+                        <li key={b.id}>
+                          <span className="font-medium text-foreground">
+                            {formatarNomeExibicao(b.nome)}
+                          </span>
+                          <span> — {b.motivo}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </>
+            }
+            rotuloConfirmar={`Excluir ${particionamentoBulk.liberados.length} ${particionamentoBulk.liberados.length === 1 ? 'produto' : 'produtos'}`}
+            excluindo={bulkExcluindo}
+            apenasAvisar={particionamentoBulk.liberados.length === 0}
+            onConfirmar={() => void executarBulkDelete()}
+          />
+          <BulkDeleteResultDialog
+            aberto={!!bulkResultado}
+            onFechar={() => setBulkResultado(null)}
+            excluidos={bulkResultado?.excluidos ?? 0}
+            falhas={bulkResultado?.falhas ?? []}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

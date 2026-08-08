@@ -1,8 +1,11 @@
 package com.custocerto.presentation.controller;
 
+import com.custocerto.application.dto.BulkDeleteRequest;
+import com.custocerto.application.dto.BulkDeleteResponse;
 import com.custocerto.application.dto.InsumoCreateRequest;
 import com.custocerto.application.dto.InsumoResponse;
 import com.custocerto.application.dto.InsumoUpdateRequest;
+import com.custocerto.application.service.BulkExclusaoTemporariaService;
 import com.custocerto.application.service.InsumoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,11 +30,15 @@ import java.util.UUID;
 public class InsumoController {
 
     private final InsumoService insumoService;
+    private final BulkExclusaoTemporariaService bulkExclusaoTemporariaService;
 
-    public InsumoController(InsumoService insumoService) {
+    public InsumoController(
+            InsumoService insumoService,
+            BulkExclusaoTemporariaService bulkExclusaoTemporariaService
+    ) {
         this.insumoService = insumoService;
+        this.bulkExclusaoTemporariaService = bulkExclusaoTemporariaService;
     }
-
     @PostMapping
     @Operation(summary = "Criar insumo")
     public ResponseEntity<InsumoResponse> criar(@Valid @RequestBody InsumoCreateRequest request) {
@@ -50,6 +57,12 @@ public class InsumoController {
         return ResponseEntity.ok(insumoService.obterPorId(id));
     }
 
+    @GetMapping("/{id}/produtos-dependentes")
+    @Operation(summary = "Listar produtos cuja ficha técnica depende deste insumo")
+    public ResponseEntity<List<UUID>> listarProdutosDependentes(@PathVariable UUID id) {
+        return ResponseEntity.ok(insumoService.listarProdutosDependentes(id));
+    }
+
     @PutMapping("/{id}")
     @Operation(summary = "Atualizar insumo")
     public ResponseEntity<InsumoResponse> atualizar(
@@ -64,5 +77,13 @@ public class InsumoController {
     public ResponseEntity<Void> excluir(@PathVariable UUID id) {
         insumoService.excluir(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/exclusao-em-lote")
+    @Operation(summary = "Exclusão em massa temporária (testes) — soft delete item a item")
+    public ResponseEntity<BulkDeleteResponse> excluirEmLote(
+            @Valid @RequestBody BulkDeleteRequest request
+    ) {
+        return ResponseEntity.ok(bulkExclusaoTemporariaService.excluirInsumos(request));
     }
 }

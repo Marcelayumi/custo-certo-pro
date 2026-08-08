@@ -2,6 +2,8 @@ export function formatarMoeda(valor: number): string {
   return new Intl.NumberFormat('pt-BR', {
     style: 'currency',
     currency: 'BRL',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }).format(valor);
 }
 
@@ -64,6 +66,9 @@ export function getUnidadeLabel(unidade: string): string {
     unidade: 'Unidade',
     kg: 'Quilograma (kg)',
     l: 'Litro (l)',
+    mm: 'Milímetro (mm)',
+    cm: 'Centímetro (cm)',
+    m: 'Metro (m)',
   };
   return labels[unidade] || unidade;
 }
@@ -75,18 +80,22 @@ export function getUnidadeAbreviada(unidade: string): string {
     unidade: 'un',
     kg: 'kg',
     l: 'l',
+    mm: 'mm',
+    cm: 'cm',
+    m: 'm',
   };
   return abrev[unidade] || unidade;
 }
 
 export function getTipoProdutoLabel(tipo: string): string {
-  const labels: Record<string, string> = {
-    unitario: 'Produzido unitário',
-    receita: 'Produzido por receita',
-    revenda: 'Comprado para revenda',
-    preparo: 'Insumo Produzido',
-  };
-  return labels[tipo] || tipo;
+  return (
+    {
+      unitario: 'Produto',
+      receita: 'Produto',
+      revenda: 'Produto para Revenda',
+      preparo: 'Base para Produção',
+    }[tipo] ?? tipo
+  );
 }
 
 export function arredondarPreco(valor: number): number {

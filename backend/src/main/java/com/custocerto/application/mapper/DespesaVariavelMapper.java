@@ -29,6 +29,7 @@ public class DespesaVariavelMapper {
         e.setValor(request.valor());
         e.setFormaPagamento(request.formaPagamento());
         e.setDataCompetencia(request.dataCompetencia());
+        e.setCategoria(request.categoria());
         e.setCriadoEm(agora);
         e.setAtualizadoEm(agora);
         return e;
@@ -39,6 +40,7 @@ public class DespesaVariavelMapper {
         entity.setValor(request.valor());
         entity.setFormaPagamento(request.formaPagamento());
         entity.setDataCompetencia(request.dataCompetencia());
+        entity.setCategoria(request.categoria());
     }
 
     public DespesaVariavelResponse toResponse(DespesaVariavelEntity entity) {
@@ -51,6 +53,7 @@ public class DespesaVariavelMapper {
                 entity.getValor(),
                 entity.getFormaPagamento(),
                 entity.getDataCompetencia(),
+                entity.getCategoria(),
                 mesRef,
                 entity.getVersion(),
                 entity.getCriadoEm(),

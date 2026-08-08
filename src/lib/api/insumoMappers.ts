@@ -28,6 +28,8 @@ export function unidadeApiParaLegado(u: UnidadeMedidaApi): UnidadeBase {
       return 'ml';
     case 'UNIDADE':
       return 'unidade';
+    case 'MM':
+      return 'mm';
     default:
       return 'g';
   }
@@ -39,6 +41,8 @@ export function unidadeLegadoParaApi(u: UnidadeBase): UnidadeMedidaApi {
       return 'ML';
     case 'unidade':
       return 'UNIDADE';
+    case 'mm':
+      return 'MM';
     default:
       return 'G';
   }

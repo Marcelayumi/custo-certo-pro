@@ -1,5 +1,5 @@
 import { ApiHttpError } from './apiClient';
-import { apiGet, apiPut } from './apiClient';
+import { apiDelete, apiGet, apiPut } from './apiClient';
 import type {
   FichaTecnicaDetailApi,
   FichaTecnicaListItemApi,
@@ -38,4 +38,9 @@ export function saveFichaTecnicaApi(
   body: FichaTecnicaUpsertApi
 ): Promise<FichaTecnicaDetailApi> {
   return apiPut<FichaTecnicaDetailApi>(fichaPath(produtoId), body);
+}
+
+/** DELETE /api/v1/produtos/{id}/ficha-tecnica — remover ficha e revisões. */
+export function deleteFichaTecnicaApi(produtoId: string): Promise<void> {
+  return apiDelete(fichaPath(produtoId));
 }

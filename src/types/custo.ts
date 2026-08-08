@@ -1,5 +1,10 @@
 export type FormaPagamentoApi = 'CREDITO' | 'DEBITO' | 'PIX' | 'DINHEIRO';
 export type TipoLocalNegocioApi = 'CASA' | 'COMERCIAL';
+export type CategoriaDespesaVariavelApi =
+  | 'INGREDIENTES'
+  | 'EMBALAGENS_DESCARTAVEIS'
+  | 'LIMPEZA_HIGIENE'
+  | 'OUTROS';
 
 export interface CustoFixoApi {
   id: string;
@@ -36,6 +41,7 @@ export interface DespesaVariavelApi {
   valor: number;
   formaPagamento: FormaPagamentoApi;
   dataCompetencia: string;
+  categoria: CategoriaDespesaVariavelApi;
   mesReferencia: string;
   version: number;
   criadoEm: string;
@@ -47,6 +53,7 @@ export interface DespesaVariavelCreateApi {
   valor: number;
   formaPagamento: FormaPagamentoApi;
   dataCompetencia: string;
+  categoria: CategoriaDespesaVariavelApi;
 }
 
 export interface DespesaVariavelUpdateApi {
@@ -54,13 +61,17 @@ export interface DespesaVariavelUpdateApi {
   valor: number;
   formaPagamento: FormaPagamentoApi;
   dataCompetencia: string;
+  categoria: CategoriaDespesaVariavelApi;
   version?: number;
 }
 
 export interface ConfiguracaoNegocioApi {
   negocioId: string;
   negocioNome: string;
+  /** Valor mensal da mão de obra produtiva — base do custo/hora e custo/minuto. */
   salarioProducao: number;
+  /** Retirada mensal dos proprietários — não entra no custo por minuto. */
+  proLabore: number;
   diasProducaoMes: number;
   horasProducaoDia: number;
   custoHoraTrabalho: number;
@@ -77,6 +88,7 @@ export interface ConfiguracaoNegocioApi {
 
 export interface ConfiguracaoNegocioUpdateApi {
   salarioProducao: number;
+  proLabore: number;
   diasProducaoMes: number;
   horasProducaoDia: number;
   tipoLocal: TipoLocalNegocioApi;

@@ -11,6 +11,7 @@ import com.custocerto.domain.model.UnidadeMedida;
 import com.custocerto.exception.BusinessException;
 import com.custocerto.infrastructure.persistence.entity.NegocioEntity;
 import com.custocerto.infrastructure.persistence.entity.ProdutoEntity;
+import com.custocerto.infrastructure.persistence.repository.FichaTecnicaItemJpaRepository;
 import com.custocerto.infrastructure.persistence.repository.ProdutoJpaRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,17 +27,20 @@ public class ProdutoService {
 
     private final MvpNegocioResolver mvpNegocioResolver;
     private final ProdutoJpaRepository produtoJpaRepository;
+    private final FichaTecnicaItemJpaRepository fichaTecnicaItemJpaRepository;
     private final ProdutoMapper produtoMapper;
     private final ProdutoFichaTecnicaVinculoPort produtoFichaTecnicaVinculoPort;
 
     public ProdutoService(
             MvpNegocioResolver mvpNegocioResolver,
             ProdutoJpaRepository produtoJpaRepository,
+            FichaTecnicaItemJpaRepository fichaTecnicaItemJpaRepository,
             ProdutoMapper produtoMapper,
             ProdutoFichaTecnicaVinculoPort produtoFichaTecnicaVinculoPort
     ) {
         this.mvpNegocioResolver = mvpNegocioResolver;
         this.produtoJpaRepository = produtoJpaRepository;
+        this.fichaTecnicaItemJpaRepository = fichaTecnicaItemJpaRepository;
         this.produtoMapper = produtoMapper;
         this.produtoFichaTecnicaVinculoPort = produtoFichaTecnicaVinculoPort;
     }
@@ -88,6 +92,13 @@ public class ProdutoService {
         UUID negocioId = mvpNegocioResolver.resolveOrThrow().getId();
         ProdutoEntity entity = buscarAtivo(id, negocioId);
         return produtoMapper.toResponse(entity);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UUID> listarProdutosDependentesDePreparo(UUID preparoProdutoId) {
+        UUID negocioId = mvpNegocioResolver.resolveOrThrow().getId();
+        buscarAtivo(preparoProdutoId, negocioId);
+        return fichaTecnicaItemJpaRepository.findProdutoIdsDependentesDePreparo(preparoProdutoId, negocioId);
     }
 
     @Transactional

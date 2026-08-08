@@ -1,7 +1,7 @@
 /**
  * Cliente HTTP centralizado para o backend CustoCerto (Spring Boot).
  */
-import { API_REQUEST_TIMEOUT_MS, getApiBaseUrl, logApi, logApiError } from '@/lib/api/config';
+import { API_REQUEST_TIMEOUT_MS, buildApiUrl, getApiBaseUrl, logApi, logApiError } from '@/lib/api/config';
 import { parseApiErrorBody, type ApiErrorBody } from '@/lib/api/apiError';
 import { getAccessToken } from '@/lib/auth/tokenStorage';
 
@@ -69,7 +69,7 @@ async function apiRequest<T>(
 ): Promise<T> {
   const base = getApiBaseUrl();
   const pathClean = path.startsWith('/') ? path.slice(1) : path;
-  const url = new URL(`${base}/${pathClean}`);
+  const url = buildApiUrl(base, pathClean);
 
   if (options.params) {
     for (const [key, value] of Object.entries(options.params)) {
@@ -165,8 +165,17 @@ export function apiDelete(path: string, options: RequestOptions = {}): Promise<v
   return apiRequest<void>('DELETE', path, options);
 }
 
+function isAbortSignal(value: unknown): value is AbortSignal {
+  return (
+    value != null &&
+    typeof value === 'object' &&
+    'aborted' in value &&
+    typeof (value as AbortSignal).addEventListener === 'function'
+  );
+}
+
 function mergeAbortSignals(primary: AbortSignal, secondary?: AbortSignal): AbortSignal {
-  if (!secondary) return primary;
+  if (!secondary || !isAbortSignal(secondary)) return primary;
   if (primary.aborted || secondary.aborted) {
     const c = new AbortController();
     c.abort();

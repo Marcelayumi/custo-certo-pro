@@ -1,5 +1,6 @@
 package com.custocerto.application.dto;
 
+import com.custocerto.domain.model.CategoriaDespesaVariavel;
 import com.custocerto.domain.model.FormaPagamento;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
@@ -20,6 +21,9 @@ public record DespesaVariavelCreateRequest(
         FormaPagamento formaPagamento,
 
         @NotNull
-        LocalDate dataCompetencia
+        LocalDate dataCompetencia,
+
+        @NotNull
+        CategoriaDespesaVariavel categoria
 ) {
 }

@@ -20,7 +20,7 @@ export function RelatoriosModuloTabs({
       <TabsList
         className={cn(
           'grid w-full grid-cols-1 sm:grid-cols-2 gap-2 h-auto p-1.5',
-          'bg-muted/60 rounded-xl',
+          'bg-muted/60 rounded-lg',
         )}
       >
         <TabsTrigger

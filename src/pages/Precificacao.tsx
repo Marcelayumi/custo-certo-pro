@@ -1,39 +1,61 @@
-import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { AlertTriangle, Edit3, Info, Save, Check, X, Sparkles, Settings2, ChevronDown, ChevronUp, Package } from 'lucide-react';
+import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import { Info, Save, Check, Sparkles, Package, ArrowDown, AlertTriangle } from 'lucide-react';
+import { AssistenteInteligente } from '@/components/precificacao/assistente/AssistenteInteligente';
+import { ProgressoPortfolioPrecificacao } from '@/components/precificacao/assistente/ProgressoPortfolioPrecificacao';
+import { CentralImpactoCard, ImpactoConcluidoCard } from '@/components/precificacao/assistente/CentralImpactoCard';
+import { ModalDetalhesImpacto } from '@/components/precificacao/assistente/ModalDetalhesImpacto';
 import { SecaoMaoDeObra } from '@/components/precificacao/SecaoMaoDeObra';
-import { PainelAtencaoPrecificacao } from '@/components/precificacao/PainelAtencaoPrecificacao';
+import { SecaoPrecificacaoPorCanal } from '@/components/precificacao/SecaoPrecificacaoPorCanal';
+import { EditorPrecificacaoShell } from '@/components/precificacao/EditorPrecificacaoShell';
+import { ExecucaoPrecificacao, type NavegacaoIndicadorLista } from '@/components/precificacao/PainelAtencaoPrecificacao';
+import { EditorFichaTecnicaDialog } from '@/components/ficha-tecnica/EditorFichaTecnicaDialog';
+import {
+  AvisoImportantePrecificacao,
+  FeedbackPrecificacao,
+} from '@/components/precificacao/FeedbackPrecificacao';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
 import { useProductHealth } from '@/hooks/useProductHealth';
+import { useProdutosCanalConfigurado } from '@/hooks/useProdutosCanalConfigurado';
 import { loadProductTaxasSimuladas, mergeTaxasSimulacao, useProductTaxasCatalogo } from '@/hooks/useProductTaxas';
 import { useCustosFixos } from '@/hooks/useCustos';
 import { useConfiguracoesNegocio } from '@/hooks/useConfiguracoesNegocio';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { PageLoadingSkeleton } from '@/components/ui/PageLoadingSkeleton';
 import { InputMoeda } from '@/components/ui/InputMoeda';
-import { formatarMoeda, formatarNomeExibicao, formatarPorcentagem, gerarId, getTipoProdutoLabel } from '@/lib/formatters';
-import { atualizarConfiguracaoNegocioSerializado } from '@/lib/custos/atualizarConfiguracaoNegocio';
-import {
-  loadParticipantesExtras,
-  saveParticipantesExtras,
-  totalEquipeProducao,
-  type ParticipanteProducao,
-} from '@/lib/precificacao/participantesProducao';
+import { Input } from '@/components/ui/input';
+import { TooltipAjuda, type ConteudoTooltipAjuda } from '@/components/ui/TooltipAjuda';
+import { formatarMoeda, formatarNomeExibicao, formatarPorcentagem, getTipoProdutoLabel } from '@/lib/formatters';
+import { useMaoDeObraNegocio } from '@/hooks/useMaoDeObraNegocio';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PRECIFICACAO_PRODUTO_QUERY } from '@/lib/navigation/precificacao';
-import { Skeleton } from '@/components/ui/skeleton';
+import { useGuiaNavegacaoContextual } from '@/hooks/useGuiaNavegacaoContextual';
+import { PopoverOrientacaoGuia } from '@/components/navigation/PopoverOrientacaoGuia';
 import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button } from '@/components/ui/button';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
-import { atualizarPayloadApiFromForm, type ProdutoListItem } from '@/lib/api/productMappers';
+import { atualizarPayloadApiFromForm, atualizarPreferenciaCustoFixoPayload, type ProdutoListItem } from '@/lib/api/productMappers';
 import { updateProduct } from '@/services/api/productService';
 import { productsApiQueryKey } from '@/lib/products/queryKeys';
+import { produtoPrecosCanalPorProdutoQueryKey } from '@/lib/canais/queryKeys';
+import { invalidarCachesCanaisVenda } from '@/lib/canais/invalidarCacheCanais';
 import { useTenantId } from '@/lib/auth/tenantScope';
+import {
+  construirAlertaImpactoPrecificacao,
+  escutarAtualizacoesRegistroImpacto,
+  marcarProdutoImpactoRevisado,
+} from '@/lib/precificacao/eventosImpactoPrecificacao';
+import {
+  acaoParaFiltro,
+  construirAssistentePrecificacao,
+  type AcaoAssistenteTipo,
+} from '@/lib/precificacao/assistentePrecificacao';
+import { carregarCustoNaoDeterminadoSessao } from '@/lib/importacao/assistente/custoNaoDeterminadoSessao';
 import {
   calcularCustosUnitariosComerciais,
   custoFixoRateadoPorUnidade,
@@ -41,23 +63,39 @@ import {
   totalCustosFixosEfetivo,
 } from '@/lib/precificacao/custoUnitarioComercial';
 import {
+  calcularPrecoPorMargemLiquida,
+  arredondarValorMonetario,
+  margemLiquidaValida,
+} from '@/lib/precificacao/calcularPrecoPorMargem';
+import {
+  AJUDA_MARGEM,
+  AJUDA_MARKUP,
+} from '@/lib/ajuda/conteudosIndicadoresPrecificacao';
+import {
   calcularResumoPrecificacao,
-  filtrarProdutosPainel,
-  mensagemContextualFiltroPrecificacao,
+  calcularProgressoPortfolioVenda,
+  obterProdutosPorFiltroIndicador,
+  agruparProdutosPrecificacaoPorCategoria,
+  PENDENCIA_ASSISTENTE_PARA_FILTRO,
+  SECOES_CATEGORIA_PRECIFICACAO,
+  idElementoProdutoPrecificacao,
+  idElementoSecaoCategoriaPrecificacao,
+  ID_SECAO_PRECIFICACAO_CANAL,
   prioridadePrecificacao,
+  semanticoDoFiltroIndicador,
   produtoTemFicha,
   rotuloTempoPreparoCatalogo,
   type FiltroPrecificacao,
+  type NavegacaoAssistentePendencia,
+  type PendenciaAssistentePrecificacao,
   type ProdutoPainelPrecificacao,
 } from '@/lib/precificacao/painelPrecificacao';
 import {
-  AjudaRateioCustosFixosCollapsible,
-  FormulaCustoFixoPorUnidade,
+  ComoCustosFixosDistribuidosCollapsible,
   InsightCustoFixoElevado,
   LinhaComposicaoCusto,
   PopoverInfoParcelaCustoFixo,
 } from '@/components/custos/CustoFixoRateioUx';
-import type { TipoProduto } from '@/types';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 const badgeSemantico = {
@@ -69,38 +107,66 @@ const badgeSemantico = {
 
 const MARGEM_SAUDAVEL = 10;
 const MARGEM_RECOMENDADA_PADRAO = 40;
+const DURACAO_FADE_DESTAQUE_PENDENCIA_MS = 250;
+
+const ACAO_PARA_PENDENCIA_ASSISTENTE: Partial<
+  Record<AcaoAssistenteTipo, PendenciaAssistentePrecificacao>
+> = {
+  'filtrar-sem-ficha': 'sem-ficha',
+  'filtrar-sem-preco': 'sem-preco',
+  'filtrar-prejuizo': 'prejuizo',
+  'filtrar-margem-baixa': 'margem-baixa',
+  'filtrar-custo-desatualizado': 'custo-desatualizado',
+  'ir-fichas': 'sem-tempo',
+};
+
+function zerarScrollPagina(): void {
+  if (typeof window === 'undefined') return;
+  window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
+const classesRaizPrecificacao = 'space-y-6 animate-fade-in [overflow-anchor:none]';
 
 function getProdutoContexto(produto: ProdutoListItem): string {
   switch (produto.tipo) {
     case 'preparo':
-      return 'Insumo Produzido • Utilizado em outras fichas';
+      return 'Base para Produção • Utilizada em outras fichas';
     case 'revenda':
-      return 'Revenda • Vendido por unidade';
+      return 'Produto para Revenda • Vendido por unidade';
     case 'receita':
-      return `Produzido • Receita rende ${produto.rendimento || 1} unidades`;
+      return `Produto • Rendimento de ${produto.rendimento || 1} unidades`;
     case 'unitario':
-      return 'Produzido • Vendido por unidade';
+      return 'Produto • Vendido ao cliente';
     default:
       return getTipoProdutoLabel(produto.tipo);
   }
 }
 
-function getTipoBadgeCurto(tipo: TipoProduto): string {
-  if (tipo === 'preparo') return 'Insumo';
-  if (tipo === 'revenda') return 'Revenda';
-  if (tipo === 'receita') return 'Receita';
-  return 'Produzido';
-}
-
-function ItemBasePreco({ incluido, label }: { incluido: boolean; label: string }) {
-  return (
-    <span className="inline-flex items-center gap-1 text-xs">
-      {incluido ? (
+function ItemBasePreco({
+  incluido,
+  label,
+  motivoNeutro = 'não configurada',
+}: {
+  incluido: boolean;
+  label: string;
+  motivoNeutro?: string;
+}) {
+  if (incluido) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-foreground">
         <Check size={12} className="text-positive-surface-foreground shrink-0" />
-      ) : (
-        <X size={12} className="text-muted-foreground shrink-0" />
-      )}
+        {label}
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground whitespace-nowrap">
+      <span className="shrink-0">—</span>
       {label}
+      <span className="text-muted-foreground/80">({motivoNeutro})</span>
     </span>
   );
 }
@@ -110,17 +176,22 @@ function CardConsultivo({
   valor,
   sub,
   semantico = 'neutral',
+  ajuda,
 }: {
   titulo: string;
   valor: string;
   sub?: string;
   semantico?: keyof typeof badgeSemantico;
+  ajuda?: ConteudoTooltipAjuda;
 }) {
   return (
-    <div className={`rounded-lg border p-4 ${badgeSemantico[semantico]}`}>
-      <p className="text-xs text-muted-foreground">{titulo}</p>
-      <p className="text-xl font-bold mt-1">{valor}</p>
-      {sub && <p className="text-[11px] text-muted-foreground mt-1">{sub}</p>}
+    <div className={`rounded-lg border p-3 overflow-visible ${badgeSemantico[semantico]}`}>
+      <div className="flex items-center gap-1 overflow-visible">
+        <p className="text-xs text-muted-foreground">{titulo}</p>
+        {ajuda ? <TooltipAjuda {...ajuda} /> : null}
+      </div>
+      <p className="text-lg font-bold mt-0.5">{valor}</p>
+      {sub && <p className="text-[11px] text-muted-foreground mt-0.5">{sub}</p>}
     </div>
   );
 }
@@ -135,6 +206,13 @@ function getSaudeMargem(percentual: number): {
   return { label: 'Excelente', semantico: 'neutral' };
 }
 
+const SAUDE_MARGEM_RECOMENDADA = getSaudeMargem(MARGEM_RECOMENDADA_PADRAO);
+
+function produtoUtilizaPrecoPersonalizado(precoVenda: number, precoRecomendado: number): boolean {
+  if (precoVenda <= 0 || precoRecomendado <= 0) return false;
+  return Math.abs(precoVenda - precoRecomendado) >= 0.01;
+}
+
 interface TaxaSimulada {
   nome: string;
   tipo: string;
@@ -144,7 +222,7 @@ interface TaxaSimulada {
 
 export default function Precificacao() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const tenantId = useTenantId();
   const {
@@ -168,33 +246,64 @@ export default function Precificacao() {
 
   const [maoObraAberta, setMaoObraAberta] = useState(false);
   const [salvandoPreco, setSalvandoPreco] = useState(false);
-  const [simuladorAberto, setSimuladorAberto] = useState(false);
-  const [estrategiaAberta, setEstrategiaAberta] = useState(false);
   const [busca, setBusca] = useState('');
-  const [filtroPrecificacao, setFiltroPrecificacao] = useState<FiltroPrecificacao>('todos');
+  const [navegacaoLista, setNavegacaoLista] = useState<NavegacaoIndicadorLista | null>(null);
+  const [navegacaoAssistente, setNavegacaoAssistente] = useState<NavegacaoAssistentePendencia | null>(
+    null,
+  );
+  const [produtosFlashSucesso, setProdutosFlashSucesso] = useState<Set<string>>(() => new Set());
+  const [produtosDestaqueSaindo, setProdutosDestaqueSaindo] = useState<Set<string>>(() => new Set());
+  const [fichaDialogAberto, setFichaDialogAberto] = useState(false);
+  const [fichaDialogProdutoId, setFichaDialogProdutoId] = useState('');
+  const [modalImpactoAberto, setModalImpactoAberto] = useState(false);
+  const [impactoVersao, setImpactoVersao] = useState(0);
+  const [revisaoImpactoEventoId, setRevisaoImpactoEventoId] = useState<string | null>(null);
+  const [impactoRevisaoIniciada, setImpactoRevisaoIniciada] = useState(false);
+  const [impactoCardRecolhido, setImpactoCardRecolhido] = useState(false);
+  const [impactoConcluidoVisivel, setImpactoConcluidoVisivel] = useState(false);
+  const ingredienteImpactoRef = useRef('');
+  const scrollUsuarioSolicitadoRef = useRef(false);
+  const impactoAncoradoTopoRef = useRef<string | null>(null);
 
   const [produtoSelecionadoId, setProdutoSelecionadoId] = useState<string>('');
+  const [editorAberto, setEditorAberto] = useState(false);
   const [precoSimulado, setPrecoSimulado] = useState<number>(0);
-  const [lucroDesejadoReais, setLucroDesejadoReais] = useState<number>(0);
-  const [lucroDesejadoPercent, setLucroDesejadoPercent] = useState<number>(0);
+  const [margemDesejada, setMargemDesejada] = useState<number>(0);
   const [taxasSimuladas, setTaxasSimuladas] = useState<TaxaSimulada[]>([]);
-  const [editandoTaxas, setEditandoTaxas] = useState(false);
+  const [composicaoCustoAberta, setComposicaoCustoAberta] = useState(false);
+  const [personalizacaoAberta, setPersonalizacaoAberta] = useState(false);
+  const [precificacaoCanalAberta, setPrecificacaoCanalAberta] = useState(false);
+  const personalizacaoInicializadaRef = useRef<string | null>(null);
+  const focoCanalAoAbrirRef = useRef(false);
+  const secaoPrecificacaoCanalRef = useRef<HTMLDivElement>(null);
+  const campoPersonalizacaoOrigemRef = useRef<'preco' | 'margem'>('preco');
+  const custoTaxasSyncKeyRef = useRef('');
   const [incluirCustoFixo, setIncluirCustoFixo] = useState(false);
-  const areaPrecificacaoRef = useRef<HTMLDivElement>(null);
+  const [salvandoPreferenciaCustoFixo, setSalvandoPreferenciaCustoFixo] = useState(false);
   const listaProdutosRef = useRef<HTMLDivElement>(null);
+  const secaoListaRef = useRef<HTMLDivElement>(null);
+  const maoObraRef = useRef<HTMLDivElement>(null);
+  const assistenteRef = useRef<HTMLDivElement>(null);
   const produtoUrlAplicado = useRef<string | null>(null);
-  const scrollPrecificacaoPendente = useRef(false);
-  const maoObraConfiguradaAnterior = useRef<boolean | null>(null);
-  
-  // Mão de obra — equipe de produção
-  const [participantes, setParticipantes] = useState<ParticipanteProducao[]>([
-    { id: 'principal', nome: '', valorMensal: 0 },
-  ]);
-  const [diasInput, setDiasInput] = useState<number>(22);
-  const [horasInput, setHorasInput] = useState<number>(8);
-  const participantesInicializado = useRef(false);
-  const participantesEmEdicao = useRef(false);
+  const produtosContextoDashboardRef = useRef<string[]>([]);
+  const [mensagemContextoAssistente, setMensagemContextoAssistente] = useState<string | null>(null);
+  const [pendenciaDestacadaAssistente, setPendenciaDestacadaAssistente] =
+    useState<PendenciaAssistentePrecificacao | null>(null);
 
+  const guiaDashboardPrejuizo = useGuiaNavegacaoContextual({
+    destino: 'precificacao',
+    focosAceitos: ['assistente-prejuizo'],
+    aceitarFocoSemPayload: true,
+    onAtivar: (contexto) => {
+      produtosContextoDashboardRef.current = contexto?.produtoIds ?? [];
+      setMensagemContextoAssistente(
+        contexto?.mensagemContexto ??
+          'Prioridade atual: corrigir produtos com prejuízo.',
+      );
+      setPendenciaDestacadaAssistente('prejuizo');
+    },
+  });
+  
   const custoFixoPorUnidade = useMemo(
     () => custoFixoRateadoPorUnidade(custosFixos, volumeMensalEstimado, trabalhaEmCasa),
     [custosFixos, volumeMensalEstimado, trabalhaEmCasa],
@@ -205,32 +314,34 @@ export default function Precificacao() {
     [custosFixos, trabalhaEmCasa],
   );
 
-  useEffect(() => {
-    if (!isConfigLoaded || participantesEmEdicao.current) return;
-    const extras = loadParticipantesExtras(negocioId);
-    const extrasTotal = totalEquipeProducao(extras);
-    setParticipantes([
-      {
-        id: 'principal',
-        nome: '',
-        valorMensal: Math.max(0, salarioProducao - extrasTotal),
-      },
-      ...extras,
-    ]);
-    setDiasInput(diasProducaoMes);
-    setHorasInput(horasProducaoDia);
-    participantesInicializado.current = true;
-  }, [isConfigLoaded, negocioId, salarioProducao, diasProducaoMes, horasProducaoDia]);
+  const maoDeObra = useMaoDeObraNegocio({
+    negocioId,
+    salarioProducao,
+    diasProducaoMes,
+    horasProducaoDia,
+    isConfigLoaded,
+    onImpactoRegistrado: () => setImpactoVersao((valor) => valor + 1),
+    onSalvoPeloUsuario: () => setMaoObraAberta(false),
+  });
+  const {
+    participantes,
+    diasInput,
+    horasInput,
+    totalEquipe,
+    totalParticipantes,
+    configurada: maoObraConfigurada,
+    horasMensais,
+    custoHora: custoHoraCalc,
+    custoMinuto: custoMinutoCalc,
+  } = maoDeObra;
 
-  const totalEquipe = useMemo(() => totalEquipeProducao(participantes), [participantes]);
-  const totalParticipantes = participantes.length;
-  const maoObraConfigurada = totalEquipe > 0 && diasInput > 0 && horasInput > 0;
-
-  const horasMensaisCalc = diasInput * horasInput;
-  const custoHoraCalc = horasMensaisCalc > 0 ? totalEquipe / horasMensaisCalc : 0;
-  const custoMinutoCalc = custoHoraCalc / 60;
-
-  const { porProdutoId: saudePorProduto } = useProductHealth(produtos, fichas, null, false);
+  const { porProdutoId: saudePorProduto, report: productHealthReport } = useProductHealth(
+    produtos,
+    fichas,
+    null,
+    false,
+    custoMinutoCalc,
+  );
 
   const produtosPainel = useMemo<ProdutoPainelPrecificacao[]>(
     () =>
@@ -247,18 +358,119 @@ export default function Precificacao() {
   );
 
   const resumoPrecificacao = useMemo(
-    () => calcularResumoPrecificacao(produtosPainel, saudePorProduto),
-    [produtosPainel, saudePorProduto],
+    () => calcularResumoPrecificacao(produtosPainel, saudePorProduto, fichas),
+    [produtosPainel, saudePorProduto, fichas],
   );
 
-  const produtosFiltrados = useMemo(
-    () => filtrarProdutosPainel(produtosPainel, filtroPrecificacao, busca, saudePorProduto),
-    [produtosPainel, filtroPrecificacao, busca, saudePorProduto],
+  const produtosFiltrados = useMemo(() => {
+    const termo = busca.toLowerCase().trim();
+    if (!termo) return produtosPainel;
+    return produtosPainel.filter((produto) =>
+      produto.nome.toLowerCase().includes(termo),
+    );
+  }, [produtosPainel, busca]);
+
+  const canaisConfiguradosPorProduto = useProdutosCanalConfigurado(produtosPainel);
+
+  const alertaImpacto = useMemo(
+    () =>
+      construirAlertaImpactoPrecificacao({
+        tenantId: tenantId ?? undefined,
+        saudePorProduto,
+      }),
+    [tenantId, saudePorProduto, impactoVersao],
   );
 
-  const mensagemAtencao = useMemo(
-    () => mensagemContextualFiltroPrecificacao(filtroPrecificacao, resumoPrecificacao),
-    [filtroPrecificacao, resumoPrecificacao],
+  useEffect(() => escutarAtualizacoesRegistroImpacto(() => setImpactoVersao((v) => v + 1)), []);
+
+  const deveAncorarTopoAutomaticamente = useCallback(() => {
+    return (
+      !scrollUsuarioSolicitadoRef.current &&
+      !revisaoImpactoEventoId &&
+      !impactoRevisaoIniciada
+    );
+  }, [revisaoImpactoEventoId, impactoRevisaoIniciada]);
+
+  useLayoutEffect(() => {
+    const restauracaoAnterior = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    zerarScrollPagina();
+    return () => {
+      window.history.scrollRestoration = restauracaoAnterior;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (loadingCatalog || !deveAncorarTopoAutomaticamente()) return;
+    zerarScrollPagina();
+  }, [loadingCatalog, deveAncorarTopoAutomaticamente]);
+
+  useLayoutEffect(() => {
+    if (!alertaImpacto || !deveAncorarTopoAutomaticamente()) return;
+    if (impactoAncoradoTopoRef.current === alertaImpacto.eventoId) return;
+    impactoAncoradoTopoRef.current = alertaImpacto.eventoId;
+    zerarScrollPagina();
+  }, [alertaImpacto, deveAncorarTopoAutomaticamente]);
+
+  useEffect(() => {
+    if (alertaImpacto) {
+      ingredienteImpactoRef.current = alertaImpacto.ingredienteAlterado;
+    }
+  }, [alertaImpacto]);
+
+  useEffect(() => {
+    if (alertaImpacto) return;
+    if (!revisaoImpactoEventoId || impactoConcluidoVisivel) return;
+
+    setImpactoConcluidoVisivel(true);
+    setNavegacaoLista(null);
+    const timer = window.setTimeout(() => {
+      setImpactoConcluidoVisivel(false);
+      setRevisaoImpactoEventoId(null);
+      setImpactoRevisaoIniciada(false);
+      setImpactoCardRecolhido(false);
+    }, 2800);
+    return () => window.clearTimeout(timer);
+  }, [alertaImpacto, revisaoImpactoEventoId, impactoConcluidoVisivel]);
+
+  const produtosCustoNaoDeterminado = useMemo(() => {
+    const daSessao = carregarCustoNaoDeterminadoSessao();
+    if (daSessao.length === 0) return [];
+    // Cruza com catálogo atual (nome ou id)
+    return daSessao
+      .map((item) => {
+        const produto =
+          produtos.find((p) => p.id === item.id) ||
+          produtos.find(
+            (p) => p.nome.toLowerCase() === item.nome.toLowerCase(),
+          );
+        if (!produto) {
+          return { id: item.id, nome: item.nome, nomeItem: item.nomeItem };
+        }
+        return { id: produto.id, nome: produto.nome, nomeItem: item.nomeItem };
+      });
+  }, [produtos]);
+
+  const assistente = useMemo(
+    () =>
+      construirAssistentePrecificacao({
+        produtos,
+        produtosPainel,
+        saudePorProduto,
+        report: productHealthReport,
+        fichas,
+        possuiEventoImpactoAtivo: !!alertaImpacto,
+        produtosCustoNaoDeterminado,
+      }),
+    [
+      produtos,
+      produtosPainel,
+      saudePorProduto,
+      productHealthReport,
+      fichas,
+      alertaImpacto,
+      produtosCustoNaoDeterminado,
+    ],
   );
 
   const rotuloTempoPreparo = useMemo(
@@ -266,89 +478,13 @@ export default function Precificacao() {
     [produtos, fichas],
   );
 
-  const todosVendidosSemFicha =
-    resumoPrecificacao.cadastrados > 0 && resumoPrecificacao.semFicha === resumoPrecificacao.cadastrados;
-
-  useEffect(() => {
-    const agoraConfigurada = maoObraConfigurada;
-    const eraConfigurada = maoObraConfiguradaAnterior.current;
-    if (eraConfigurada === false && agoraConfigurada) {
-      setMaoObraAberta(false);
-      toast.success('Mão de obra salva com sucesso.');
-      window.setTimeout(() => {
-        listaProdutosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 150);
-    }
-    maoObraConfiguradaAnterior.current = agoraConfigurada;
-  }, [maoObraConfigurada]);
-
-  const atualizarParticipante = useCallback(
-    (id: string, patch: Partial<Pick<ParticipanteProducao, 'nome' | 'valorMensal'>>) => {
-      participantesEmEdicao.current = true;
-      setParticipantes((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-      );
-    },
-    [],
+  const progressoPortfolio = useMemo(
+    () => calcularProgressoPortfolioVenda(produtosPainel),
+    [produtosPainel],
   );
 
-  const adicionarParticipante = useCallback(() => {
-    participantesEmEdicao.current = true;
-    setParticipantes((prev) => [
-      ...prev,
-      { id: gerarId(), nome: '', valorMensal: 0 },
-    ]);
-  }, []);
-
-  const removerParticipante = useCallback((id: string) => {
-    participantesEmEdicao.current = true;
-    setParticipantes((prev) => prev.filter((item) => item.id !== id));
-  }, []);
-
-  useEffect(() => {
-    if (!participantesInicializado.current) return;
-
-    const timer = window.setTimeout(() => {
-      const extras = participantes.slice(1);
-      saveParticipantesExtras(negocioId, extras);
-
-      const totalPersistido = totalEquipeProducao(participantes);
-      const diasPersistidos = diasInput;
-      const horasPersistidas = horasInput;
-
-      if (
-        totalPersistido === salarioProducao &&
-        diasPersistidos === diasProducaoMes &&
-        horasPersistidas === horasProducaoDia
-      ) {
-        participantesEmEdicao.current = false;
-        return;
-      }
-
-      if (!tenantId) return;
-
-      void atualizarConfiguracaoNegocioSerializado(queryClient, tenantId, {
-        salario_producao: totalPersistido,
-        dias_producao_mes: diasPersistidos,
-        horas_producao_dia: horasPersistidas,
-      }).then(() => {
-        participantesEmEdicao.current = false;
-      });
-    }, 800);
-
-    return () => window.clearTimeout(timer);
-  }, [
-    participantes,
-    totalEquipe,
-    diasInput,
-    horasInput,
-    negocioId,
-    tenantId,
-    queryClient,
-    salarioProducao,
-    diasProducaoMes,
-    horasProducaoDia,
-  ]);
+  const todosVendidosSemFicha =
+    resumoPrecificacao.cadastrados > 0 && resumoPrecificacao.semFicha === resumoPrecificacao.cadastrados;
 
   const produtoSelecionado = useMemo(() => {
     return produtos.find(p => p.id === produtoSelecionadoId);
@@ -371,30 +507,379 @@ export default function Precificacao() {
     }
   };
 
-  const handleProdutoChange = useCallback((id: string) => {
+  const fecharEditor = useCallback(() => {
+    setEditorAberto(false);
+    setProdutoSelecionadoId('');
+    setComposicaoCustoAberta(false);
+    setPersonalizacaoAberta(false);
+    setPrecificacaoCanalAberta(false);
+    setMargemDesejada(0);
+    campoPersonalizacaoOrigemRef.current = 'preco';
+    custoTaxasSyncKeyRef.current = '';
+    focoCanalAoAbrirRef.current = false;
+    personalizacaoInicializadaRef.current = null;
+    if (searchParams.has(PRECIFICACAO_PRODUTO_QUERY)) {
+      const next = new URLSearchParams(searchParams);
+      next.delete(PRECIFICACAO_PRODUTO_QUERY);
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const handleProdutoChange = useCallback((id: string, opcoes?: { focoCanal?: boolean }) => {
     setProdutoSelecionadoId(id);
     const produto = produtos.find((p) => p.id === id);
 
     if (produto) {
       setPrecoSimulado(Number(produto.preco_venda));
-      setLucroDesejadoPercent(MARGEM_RECOMENDADA_PADRAO);
-      setSimuladorAberto(false);
-      setEstrategiaAberta(false);
+      setMargemDesejada(0);
+      campoPersonalizacaoOrigemRef.current = 'preco';
+      custoTaxasSyncKeyRef.current = '';
+      setIncluirCustoFixo(Boolean(produto.incluir_custo_fixo));
+      setComposicaoCustoAberta(false);
+      setPersonalizacaoAberta(false);
+      setPrecificacaoCanalAberta(Boolean(opcoes?.focoCanal));
+      focoCanalAoAbrirRef.current = Boolean(opcoes?.focoCanal);
+      if (opcoes?.focoCanal) {
+        personalizacaoInicializadaRef.current = produto.id;
+      } else {
+        personalizacaoInicializadaRef.current = null;
+      }
       void aplicarTaxasAoProduto(id);
     }
   }, [produtos, taxasVendaApi]);
 
-  const selecionarProduto = useCallback(
-    (id: string) => {
-      handleProdutoChange(id);
-      scrollPrecificacaoPendente.current = true;
+  const handleIncluirCustoFixoChange = useCallback(
+    async (marcado: boolean) => {
+      if (!produtoSelecionado || isPreparo || salvandoPreferenciaCustoFixo) return;
+
+      const valorAnterior = incluirCustoFixo;
+      setIncluirCustoFixo(marcado);
+      setSalvandoPreferenciaCustoFixo(true);
+
+      try {
+        await updateProduct(
+          produtoSelecionado.id,
+          atualizarPreferenciaCustoFixoPayload(produtoSelecionado as ProdutoListItem, marcado),
+        );
+        if (tenantId) {
+          await queryClient.invalidateQueries({ queryKey: productsApiQueryKey(tenantId) });
+        }
+        toast.success('Preferência de cálculo atualizada.');
+      } catch {
+        setIncluirCustoFixo(valorAnterior);
+        toast.error('Não foi possível salvar a preferência. Tente novamente.');
+      } finally {
+        setSalvandoPreferenciaCustoFixo(false);
+      }
+    },
+    [
+      produtoSelecionado,
+      isPreparo,
+      salvandoPreferenciaCustoFixo,
+      incluirCustoFixo,
+      tenantId,
+      queryClient,
+    ],
+  );
+
+  useEffect(() => {
+    if (!produtoSelecionado) return;
+    setIncluirCustoFixo(Boolean(produtoSelecionado.incluir_custo_fixo));
+  }, [produtoSelecionado?.id, produtoSelecionado?.incluir_custo_fixo]);
+
+  const abrirEditor = useCallback(
+    (id: string, opcoes?: { focoCanal?: boolean }) => {
+      handleProdutoChange(id, opcoes);
+      setEditorAberto(true);
     },
     [handleProdutoChange],
   );
 
-  const irParaFichaTecnica = useCallback(() => {
+  const selecionarProduto = useCallback(
+    (id: string) => {
+      abrirEditor(id);
+    },
+    [abrirEditor],
+  );
+
+  const abrirPrecosCanal = useCallback(
+    (id: string) => {
+      abrirEditor(id, { focoCanal: true });
+    },
+    [abrirEditor],
+  );
+
+  useEffect(() => {
+    if (!editorAberto || !focoCanalAoAbrirRef.current || !precificacaoCanalAberta) return;
+
+    const timer = window.setTimeout(() => {
+      secaoPrecificacaoCanalRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+      focoCanalAoAbrirRef.current = false;
+    }, 200);
+
+    return () => window.clearTimeout(timer);
+  }, [editorAberto, produtoSelecionadoId, precificacaoCanalAberta]);
+
+  const removerDestaqueProdutoRevisado = useCallback((produtoId: string) => {
+    setProdutosDestaqueSaindo((prev) => {
+      const next = new Set(prev);
+      next.add(produtoId);
+      return next;
+    });
+
+    window.setTimeout(() => {
+      setNavegacaoLista((prev) => {
+        if (!prev) return null;
+        const restantes = prev.produtoIds.filter((id) => id !== produtoId);
+        if (restantes.length === 0) return null;
+        return { ...prev, sequencia: Date.now(), produtoIds: restantes };
+      });
+      setProdutosDestaqueSaindo((prev) => {
+        const next = new Set(prev);
+        next.delete(produtoId);
+        return next;
+      });
+    }, DURACAO_FADE_DESTAQUE_PENDENCIA_MS);
+  }, []);
+
+  const abrirFichaNoProduto = useCallback((produtoId: string) => {
+    setFichaDialogProdutoId(produtoId);
+    setFichaDialogAberto(true);
+  }, []);
+
+  const resolverPrimeiraFichaPendente = useCallback(() => {
+    const primeiro = produtosPainel.find((p) => p.tipo !== 'revenda' && !p.temFicha);
+    if (primeiro) {
+      abrirFichaNoProduto(primeiro.id);
+      return;
+    }
     navigate('/fichas-tecnicas');
-  }, [navigate]);
+  }, [produtosPainel, abrirFichaNoProduto, navigate]);
+
+  const scrollParaLista = useCallback(() => {
+    window.setTimeout(() => {
+      secaoListaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  }, []);
+
+  const navegarParaProdutosLista = useCallback(
+    (
+      produtoIds: string[],
+      semantico: 'attention' | 'positive' | 'neutral' | 'critical' = 'attention',
+      opcoes?: { rolar?: boolean; expandirDestacados?: boolean },
+    ) => {
+      if (produtoIds.length === 0) return;
+
+      const idsDestaque = new Set(produtoIds);
+      const porCategoria = agruparProdutosPrecificacaoPorCategoria(produtosPainel);
+      const categoriasAbertas = SECOES_CATEGORIA_PRECIFICACAO.filter((secao) =>
+        porCategoria[secao.chave].some((produto) => idsDestaque.has(produto.id)),
+      ).map((secao) => secao.chave);
+
+      setNavegacaoLista({
+        sequencia: Date.now(),
+        produtoIds,
+        categoriasAbertas,
+        semantico,
+        expandirProdutosDestacados: opcoes?.expandirDestacados ?? false,
+      });
+
+      const deveRolar = opcoes?.rolar ?? scrollUsuarioSolicitadoRef.current;
+      if (!deveRolar) return;
+
+      scrollParaLista();
+
+      window.setTimeout(() => {
+        const primeiroId = produtoIds[0];
+        if (!primeiroId) return;
+
+        const categoria = SECOES_CATEGORIA_PRECIFICACAO.find((secao) =>
+          porCategoria[secao.chave].some((produto) => produto.id === primeiroId),
+        );
+
+        if (categoria) {
+          document
+            .getElementById(idElementoSecaoCategoriaPrecificacao(categoria.chave))
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        window.setTimeout(() => {
+          document
+            .getElementById(idElementoProdutoPrecificacao(primeiroId))
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, categoria ? 420 : 160);
+      }, 320);
+
+      scrollUsuarioSolicitadoRef.current = false;
+    },
+    [produtosPainel, scrollParaLista],
+  );
+
+  const navegarPorIndicador = useCallback(
+    (
+      filtro: FiltroPrecificacao,
+      opcoes?: { rolar?: boolean; expandirDestacados?: boolean },
+    ) => {
+      const correspondentes = obterProdutosPorFiltroIndicador(
+        produtosPainel,
+        filtro,
+        saudePorProduto,
+        fichas,
+      );
+      const produtoIds = correspondentes.map((produto) => produto.id);
+      navegarParaProdutosLista(produtoIds, semanticoDoFiltroIndicador(filtro), {
+        rolar: opcoes?.rolar ?? scrollUsuarioSolicitadoRef.current,
+        expandirDestacados: opcoes?.expandirDestacados ?? false,
+      });
+    },
+    [produtosPainel, saudePorProduto, fichas, navegarParaProdutosLista],
+  );
+
+  const navegarResolucaoPendencia = useCallback(
+    (
+      filtro: FiltroPrecificacao,
+      opcoes?: { acao?: AcaoAssistenteTipo; pendencia?: PendenciaAssistentePrecificacao },
+    ) => {
+      const pendencia =
+        opcoes?.pendencia ??
+        (opcoes?.acao ? ACAO_PARA_PENDENCIA_ASSISTENTE[opcoes.acao] : undefined);
+      if (pendencia) {
+        setNavegacaoAssistente({ pendencia, sequencia: Date.now() });
+      }
+      scrollUsuarioSolicitadoRef.current = true;
+      navegarPorIndicador(filtro, { rolar: true, expandirDestacados: true });
+    },
+    [navegarPorIndicador],
+  );
+
+  useEffect(() => {
+    if (guiaDashboardPrejuizo.tick === 0 || loadingCatalog) return;
+
+    const pendenciaPrioritaria: PendenciaAssistentePrecificacao =
+      assistente.resumo.comPrejuizo > 0
+        ? 'prejuizo'
+        : assistente.resumo.margemBaixa > 0
+          ? 'margem-baixa'
+          : 'prejuizo';
+    setPendenciaDestacadaAssistente(pendenciaPrioritaria);
+
+    const timer = window.setTimeout(() => {
+      assistenteRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+      const ids = produtosContextoDashboardRef.current;
+      if (ids.length > 0) {
+        scrollUsuarioSolicitadoRef.current = false;
+        navegarParaProdutosLista(ids, 'attention', {
+          rolar: false,
+          expandirDestacados: false,
+        });
+      }
+    }, 120);
+
+    const limparContexto = window.setTimeout(() => {
+      setMensagemContextoAssistente(null);
+      setPendenciaDestacadaAssistente(null);
+    }, 8000);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(limparContexto);
+    };
+  }, [
+    guiaDashboardPrejuizo.tick,
+    loadingCatalog,
+    navegarParaProdutosLista,
+    assistente.resumo.comPrejuizo,
+    assistente.resumo.margemBaixa,
+  ]);
+
+  const dispararFlashProduto = useCallback((produtoId: string) => {
+    setProdutosFlashSucesso(new Set([produtoId]));
+    window.setTimeout(() => setProdutosFlashSucesso(new Set()), 500);
+  }, []);
+
+  const handleFichaSalva = useCallback(
+    async (produtoId: string) => {
+      removerDestaqueProdutoRevisado(produtoId);
+      dispararFlashProduto(produtoId);
+      if (tenantId) {
+        await invalidarCachesCanaisVenda(queryClient, tenantId, produtoId);
+      }
+    },
+    [removerDestaqueProdutoRevisado, dispararFlashProduto, tenantId, queryClient],
+  );
+
+  const concluirRevisaoProdutoImpacto = useCallback(
+    (produtoId: string, mensagem: string) => {
+      if (!tenantId) return;
+      marcarProdutoImpactoRevisado(tenantId, produtoId);
+      setImpactoVersao((v) => v + 1);
+      removerDestaqueProdutoRevisado(produtoId);
+      dispararFlashProduto(produtoId);
+      toast.success(mensagem, { duration: 4000 });
+      fecharEditor();
+    },
+    [tenantId, removerDestaqueProdutoRevisado, dispararFlashProduto, fecharEditor],
+  );
+
+  const handleRevisarImpacto = useCallback(() => {
+    if (!alertaImpacto) return;
+    setImpactoRevisaoIniciada(true);
+    setImpactoCardRecolhido(false);
+    const ids = alertaImpacto.produtoIdsPendentes;
+    setRevisaoImpactoEventoId(alertaImpacto.eventoId);
+    scrollUsuarioSolicitadoRef.current = true;
+    navegarParaProdutosLista(ids, 'attention', { rolar: true });
+  }, [alertaImpacto, navegarParaProdutosLista]);
+
+  const handleAcaoAssistente = useCallback(
+    (acao: AcaoAssistenteTipo, produtoId?: string) => {
+      if (produtoId) {
+        if (
+          acao === 'ir-fichas' ||
+          acao === 'filtrar-sem-ficha' ||
+          acao === 'filtrar-custo-nao-determinado'
+        ) {
+          abrirFichaNoProduto(produtoId);
+          return;
+        }
+        abrirEditor(produtoId);
+        return;
+      }
+
+      if (acao === 'filtrar-custo-nao-determinado') {
+        const ids = produtosCustoNaoDeterminado.map((p) => p.id);
+        if (ids.length === 1) {
+          abrirFichaNoProduto(ids[0]!);
+          return;
+        }
+        if (ids.length > 0) {
+          navegarParaProdutosLista(ids, 'attention', { rolar: true });
+        }
+        return;
+      }
+
+      if (acao === 'ir-ingredientes') {
+        navigate('/ingredientes');
+        return;
+      }
+
+      if (acao === 'revisar-portfolio') {
+        scrollParaLista();
+        return;
+      }
+
+      const filtro = acaoParaFiltro(acao);
+      if (filtro) {
+        navegarResolucaoPendencia(filtro, { acao });
+        return;
+      }
+    },
+    [abrirEditor, abrirFichaNoProduto, navigate, navegarResolucaoPendencia, navegarParaProdutosLista, produtosCustoNaoDeterminado, scrollParaLista],
+  );
 
   useEffect(() => {
     const produtoId = searchParams.get(PRECIFICACAO_PRODUTO_QUERY);
@@ -403,24 +888,8 @@ export default function Precificacao() {
     if (!produtos.some((produto) => produto.id === produtoId)) return;
 
     produtoUrlAplicado.current = produtoId;
-    handleProdutoChange(produtoId);
-    scrollPrecificacaoPendente.current = true;
-  }, [loadingCatalog, searchParams, produtos, handleProdutoChange]);
-
-  useEffect(() => {
-    if (!scrollPrecificacaoPendente.current || !produtoSelecionadoId) return;
-    scrollPrecificacaoPendente.current = false;
-    const timer = window.setTimeout(() => {
-      areaPrecificacaoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [produtoSelecionadoId]);
-
-  const atualizarTaxaSimulada = (nome: string, novoValor: number) => {
-    setTaxasSimuladas(prev => prev.map(t => 
-      t.nome === nome ? { ...t, valorSimulado: novoValor } : t
-    ));
-  };
+    abrirEditor(produtoId);
+  }, [loadingCatalog, searchParams, produtos, abrirEditor]);
 
   const custosUnitarios = useMemo(() => {
     if (!produtoSelecionado) {
@@ -477,49 +946,12 @@ export default function Precificacao() {
     [custoBasePrecificacao, taxasProduto],
   );
 
-  const handleLucroReaisChange = (valor: number) => {
-    setLucroDesejadoReais(valor);
-    if (valor <= 0) return;
-    if (custoBasePrecificacao > 0) {
-      const precoNecessario = calcularPrecoComLucro(valor);
-      const margem = precoNecessario > 0 ? (valor / precoNecessario) * 100 : 0;
-      setLucroDesejadoPercent(Math.round(margem * 10) / 10);
-    }
-  };
-
-  const handleLucroPercentChange = (valor: number) => {
-    setLucroDesejadoPercent(valor);
-    const divisor = 1 - valor / 100 - taxasProduto.percentuais / 100;
-    if (divisor > 0) {
-      const precoEstimado = (custoBasePrecificacao + taxasProduto.fixos) / divisor;
-      const lucroEmReais = precoEstimado * (valor / 100);
-      setLucroDesejadoReais(Math.round(lucroEmReais * 100) / 100);
-    }
-  };
-
-  useEffect(() => {
-    handleLucroPercentChange(MARGEM_RECOMENDADA_PADRAO);
-  }, [custoBasePrecificacao, taxasProduto.percentuais, taxasProduto.fixos]);
-
   const precoSugerido = useMemo(() => {
-    if (lucroDesejadoReais > 0) return calcularPrecoComLucro(lucroDesejadoReais);
-    const divisor = 1 - lucroDesejadoPercent / 100 - taxasProduto.percentuais / 100;
-    if (lucroDesejadoPercent > 0 && divisor > 0) {
-      return (custoBasePrecificacao + taxasProduto.fixos) / divisor;
-    }
-    if (custoBasePrecificacao > 0) {
-      const divisorPadrao = 1 - MARGEM_RECOMENDADA_PADRAO / 100 - taxasProduto.percentuais / 100;
-      if (divisorPadrao > 0) return (custoBasePrecificacao + taxasProduto.fixos) / divisorPadrao;
-    }
-    return calcularPrecoComLucro(lucroDesejadoReais);
-  }, [
-    lucroDesejadoReais,
-    lucroDesejadoPercent,
-    custoBasePrecificacao,
-    taxasProduto.percentuais,
-    taxasProduto.fixos,
-    calcularPrecoComLucro,
-  ]);
+    if (custoBasePrecificacao <= 0) return 0;
+    const divisor = 1 - MARGEM_RECOMENDADA_PADRAO / 100 - taxasProduto.percentuais / 100;
+    if (divisor <= 0) return 0;
+    return arredondarValorMonetario((custoBasePrecificacao + taxasProduto.fixos) / divisor);
+  }, [custoBasePrecificacao, taxasProduto.percentuais, taxasProduto.fixos]);
 
   const calcularIndicadoresPreco = useCallback(
     (preco: number) => {
@@ -535,11 +967,92 @@ export default function Precificacao() {
     [custoBasePrecificacao, taxasProduto],
   );
 
+  const arredondarMargemExibicao = useCallback(
+    (margem: number) => Math.round(margem * 10) / 10,
+    [],
+  );
+
+  const handlePrecoPersonalizadoChange = useCallback(
+    (valor: number) => {
+      campoPersonalizacaoOrigemRef.current = 'preco';
+      setPrecoSimulado(valor);
+      if (valor > 0 && custoBasePrecificacao > 0) {
+        setMargemDesejada(arredondarMargemExibicao(calcularIndicadoresPreco(valor).margemLiquida));
+      } else {
+        setMargemDesejada(0);
+      }
+    },
+    [custoBasePrecificacao, calcularIndicadoresPreco, arredondarMargemExibicao],
+  );
+
+  const handleMargemDesejadaChange = useCallback(
+    (valor: number) => {
+      campoPersonalizacaoOrigemRef.current = 'margem';
+      setMargemDesejada(valor);
+      if (!margemLiquidaValida(valor) || custoBasePrecificacao <= 0) return;
+      const preco = calcularPrecoPorMargemLiquida(
+        custoBasePrecificacao,
+        taxasProduto.percentuais,
+        taxasProduto.fixos,
+        valor,
+      );
+      if (preco > 0) setPrecoSimulado(preco);
+    },
+    [custoBasePrecificacao, taxasProduto.percentuais, taxasProduto.fixos],
+  );
+
+  useEffect(() => {
+    if (!editorAberto || !produtoSelecionado || custoBasePrecificacao <= 0) return;
+
+    const syncKey = `${custoBasePrecificacao}|${taxasProduto.percentuais}|${taxasProduto.fixos}`;
+    const custoTaxasAlterados = custoTaxasSyncKeyRef.current !== '' && custoTaxasSyncKeyRef.current !== syncKey;
+    const primeiraCarga = custoTaxasSyncKeyRef.current === '';
+    custoTaxasSyncKeyRef.current = syncKey;
+
+    if (primeiraCarga) {
+      if (precoSimulado > 0) {
+        setMargemDesejada(
+          arredondarMargemExibicao(calcularIndicadoresPreco(precoSimulado).margemLiquida),
+        );
+      }
+      return;
+    }
+
+    if (!custoTaxasAlterados) return;
+
+    if (campoPersonalizacaoOrigemRef.current === 'margem' && margemLiquidaValida(margemDesejada)) {
+      const preco = calcularPrecoPorMargemLiquida(
+        custoBasePrecificacao,
+        taxasProduto.percentuais,
+        taxasProduto.fixos,
+        margemDesejada,
+      );
+      if (preco > 0) setPrecoSimulado(preco);
+      return;
+    }
+
+    if (precoSimulado > 0) {
+      setMargemDesejada(
+        arredondarMargemExibicao(calcularIndicadoresPreco(precoSimulado).margemLiquida),
+      );
+    }
+  }, [
+    editorAberto,
+    produtoSelecionado,
+    custoBasePrecificacao,
+    taxasProduto.percentuais,
+    taxasProduto.fixos,
+    precoSimulado,
+    margemDesejada,
+    calcularIndicadoresPreco,
+    arredondarMargemExibicao,
+  ]);
+
   const calculos = useMemo(() => {
     if (!produtoSelecionado || custoProducaoBase === 0) return null;
 
-    const precoVendaAtual = Number(produtoSelecionado.preco_venda);
-    const precoAnalisado = precoSimulado > 0 ? precoSimulado : precoSugerido;
+    const precoVendaAtualCalc = Number(produtoSelecionado.preco_venda);
+    const precoAnalisado = precoSimulado > 0 ? precoSimulado : precoVendaAtualCalc;
 
     return {
       custoProducaoBase,
@@ -550,8 +1063,8 @@ export default function Precificacao() {
       custoFixoPorUnidade,
       rendimentoComercial: rendimentoComercialProduto,
       taxasProduto,
-      atual: calcularIndicadoresPreco(precoVendaAtual),
-      analisado: calcularIndicadoresPreco(precoAnalisado > 0 ? precoAnalisado : precoSimulado),
+      atual: calcularIndicadoresPreco(precoVendaAtualCalc),
+      analisado: calcularIndicadoresPreco(precoAnalisado),
       precoSugerido: precoSugerido > 0 ? calcularIndicadoresPreco(precoSugerido) : null,
     };
   }, [
@@ -574,57 +1087,94 @@ export default function Precificacao() {
     return calcularPrecoComLucro(0);
   }, [custoBasePrecificacao, calcularPrecoComLucro]);
 
-  const insightConsultivo = useMemo(() => {
-    if (!produtoSelecionado) return null;
-    if (isPreparo && custoTotalProduto > 0) {
-      return `Este insumo custa ${formatarMoeda(custoTotalProduto)} para produzir e pode ser usado em outras fichas técnicas.`;
-    }
-    if (!fichaTecnica && !isRevenda) {
-      return 'Este produto ainda não possui ficha técnica. Cadastre a ficha para calcular o preço corretamente.';
-    }
-    if (!calculos) return null;
+  const precoVendaAtual = Number(produtoSelecionado?.preco_venda ?? 0);
+  const precoEmAnalise = precoSimulado > 0 ? precoSimulado : precoVendaAtual;
+  const analisandoPrecoInformado =
+    precoSimulado > 0 && (precoVendaAtual === 0 || precoSimulado !== precoVendaAtual);
 
-    const referencia = simuladorAberto && precoSimulado > 0 ? calculos.analisado : calculos.atual;
-    const margem = referencia.margemLiquida;
-    const lucro = referencia.lucroLiquido;
+  useEffect(() => {
+    if (!produtoSelecionado || !editorAberto || isPreparo) return;
+    if (precificacaoCanalAberta) return;
+    if (personalizacaoInicializadaRef.current === produtoSelecionado.id) return;
 
-    const mensagens: string[] = [];
-    if (!incluirCustoFixo && !isPreparo) {
-      mensagens.push('O preço foi calculado sem considerar custos fixos.');
+    const precoAtual = Number(produtoSelecionado.preco_venda);
+    if (precoSugerido <= 0 && precoAtual <= 0) {
+      personalizacaoInicializadaRef.current = produtoSelecionado.id;
+      setPersonalizacaoAberta(false);
+      return;
     }
-    if (lucro < 0) {
-      mensagens.push('O preço atual não cobre os custos de produção.');
-    } else if (margem < MARGEM_SAUDAVEL) {
-      mensagens.push('A margem está abaixo da média. Revise o preço ou reduza custos.');
-    } else if (!isPreparo) {
-      mensagens.push('Este produto cobre todos os custos e possui uma margem saudável.');
+    if (precoSugerido <= 0) return;
+
+    personalizacaoInicializadaRef.current = produtoSelecionado.id;
+    setPersonalizacaoAberta(produtoUtilizaPrecoPersonalizado(precoAtual, precoSugerido));
+  }, [produtoSelecionado, editorAberto, isPreparo, precoSugerido, precificacaoCanalAberta]);
+
+  const diagnosticoPreco = useMemo(() => {
+    if (!produtoSelecionado || isPreparo || !calculos) return null;
+
+    if (precoEmAnalise <= 0) {
+      return {
+        semantico: 'neutral' as const,
+        titulo: undefined,
+        texto: 'Informe um preço praticado para visualizar automaticamente lucro e margem.',
+        destaque: false,
+      };
     }
 
-    return mensagens.length > 0 ? mensagens.join(' ') : null;
+    const indicadores = calculos.analisado;
+    const custoTotal = calculos.custoBasePrecificacao;
+    const prejuizo = Math.abs(indicadores.lucroLiquido);
+
+    if (indicadores.lucroLiquido < 0) {
+      const base = analisandoPrecoInformado
+        ? `O preço praticado informado de ${formatarMoeda(precoEmAnalise)} ainda não cobre o custo total de ${formatarMoeda(custoTotal)}.`
+        : `O preço praticado de ${formatarMoeda(precoEmAnalise)} ainda não cobre o custo total de ${formatarMoeda(custoTotal)}.`;
+
+      return {
+        semantico: 'critical' as const,
+        titulo: 'Atenção ao preço',
+        texto: `${base} Nesse valor, o prejuízo seria de ${formatarMoeda(prejuizo)} por unidade. Vale revisar o valor ou os custos do produto.`,
+        destaque: true,
+      };
+    }
+
+    if (!incluirCustoFixo) {
+      return {
+        semantico: 'attention' as const,
+        titulo: 'Custos fixos não incluídos',
+        texto: `O preço praticado de ${formatarMoeda(precoEmAnalise)} cobre os custos diretos, mas este cálculo ainda não considera a parcela dos custos fixos do negócio.`,
+        destaque: false,
+      };
+    }
+
+    if (indicadores.margemLiquida < MARGEM_SAUDAVEL) {
+      return {
+        semantico: 'attention' as const,
+        titulo: 'Margem apertada',
+        texto: `O preço praticado de ${formatarMoeda(precoEmAnalise)} cobre os custos, mas a margem está abaixo do ideal. Considere ajustar o valor ou revisar os custos do produto.`,
+        destaque: false,
+      };
+    }
+
+    return {
+      semantico: 'positive' as const,
+      titulo: 'Excelente!',
+      texto: 'O preço praticado cobre todos os custos cadastrados e gera uma margem saudável.',
+      destaque: true,
+    };
   }, [
     produtoSelecionado,
     isPreparo,
-    custoTotalProduto,
-    fichaTecnica,
-    isRevenda,
     calculos,
+    precoEmAnalise,
+    analisandoPrecoInformado,
     incluirCustoFixo,
-    simuladorAberto,
-    precoSimulado,
   ]);
 
-  const semanticoInsight: keyof typeof badgeSemantico = useMemo(() => {
-    if (!produtoSelecionado) return 'neutral';
-    if ((!fichaTecnica && !isRevenda)) return 'critical';
-    if (!calculos) return 'neutral';
-
-    const referencia = simuladorAberto && precoSimulado > 0 ? calculos.analisado : calculos.atual;
-    if (referencia.lucroLiquido < 0) return 'critical';
-    if (!incluirCustoFixo && !isPreparo) return 'attention';
-    if (referencia.margemLiquida < MARGEM_SAUDAVEL) return 'attention';
-    if (isPreparo) return 'neutral';
-    return 'positive';
-  }, [produtoSelecionado, fichaTecnica, isRevenda, calculos, isPreparo, incluirCustoFixo, simuladorAberto, precoSimulado]);
+  const insightPreparo = useMemo(() => {
+    if (!produtoSelecionado || !isPreparo || custoTotalProduto <= 0) return null;
+    return `Este insumo custa ${formatarMoeda(custoTotalProduto)} para produzir e pode ser usado em outras fichas técnicas.`;
+  }, [produtoSelecionado, isPreparo, custoTotalProduto]);
 
   const semanticoLucro = (lucro: number, margem: number): keyof typeof badgeSemantico => {
     if (lucro < 0) return 'critical';
@@ -632,84 +1182,119 @@ export default function Precificacao() {
     return 'positive';
   };
 
-  const precoVendaAtual = Number(produtoSelecionado?.preco_venda ?? 0);
-  const semPrecoVenda = !isPreparo && produtoSelecionado && precoVendaAtual === 0;
-  const semTempoProducao = !isRevenda && !isPreparo && produtoSelecionado && tempoProducaoMin <= 0;
-  const semFichaTecnica = produtoSelecionado && !isRevenda && !fichaTecnica;
-  const estrategiaPersonalizada = lucroDesejadoPercent !== MARGEM_RECOMENDADA_PADRAO;
-  const saudeMargemRecomendada = getSaudeMargem(lucroDesejadoPercent);
+  const produtoEmRevisaoImpacto = useMemo(() => {
+    if (!produtoSelecionado) return false;
+    if (revisaoImpactoEventoId) return true;
+    return alertaImpacto?.produtoIdsPendentes.includes(produtoSelecionado.id) ?? false;
+  }, [produtoSelecionado, revisaoImpactoEventoId, alertaImpacto]);
 
-  const recomendacaoAutomatica = useMemo(() => {
+  const resumoImpactoFinanceiro = useMemo(() => {
     if (!calculos?.precoSugerido || isPreparo) return null;
-    if (lucroDesejadoPercent < 25) {
+
+    if (precoVendaAtual > 0 && calculos.atual.lucroLiquido < 0) {
       return {
         semantico: 'critical' as const,
-        texto: 'A margem escolhida pode deixar o produto vulnerável a aumentos de custos.',
+        texto: `Seu preço praticado gera prejuízo de ${formatarMoeda(Math.abs(calculos.atual.lucroLiquido))} por unidade.`,
       };
     }
-    if (estrategiaPersonalizada) {
+
+    if (
+      produtoEmRevisaoImpacto &&
+      precoVendaAtual > 0 &&
+      calculos.atual.margemLiquida < calculos.precoSugerido.margemLiquida
+    ) {
       return {
         semantico: 'attention' as const,
-        texto: 'Você está utilizando uma margem personalizada.',
-        complemento:
-          'A recomendação do CustoCerto serve como ponto de partida, mas você pode ajustar a margem conforme sua estratégia de vendas.',
+        texto: 'Sua margem caiu após a atualização dos custos.',
       };
     }
-    return {
-      semantico: 'positive' as const,
-      texto: `Recomendamos iniciar as vendas por ${formatarMoeda(precoSugerido)}. Esse preço cobre todos os custos e gera uma margem saudável.`,
-    };
-  }, [calculos?.precoSugerido, estrategiaPersonalizada, isPreparo, lucroDesejadoPercent, precoSugerido]);
+
+    return null;
+  }, [calculos, isPreparo, precoVendaAtual, produtoEmRevisaoImpacto]);
+
+  const semTempoProducao = !isRevenda && !isPreparo && produtoSelecionado && tempoProducaoMin <= 0;
+  const semFichaTecnica = produtoSelecionado && !isRevenda && !fichaTecnica;
+
+  const salvarPrecoProduto = useCallback(
+    async (preco: number) => {
+      if (!produtoSelecionado || preco <= 0 || isPreparo) return;
+
+      const item = produtoSelecionado as ProdutoListItem;
+      setSalvandoPreco(true);
+      try {
+        await updateProduct(
+          item.id,
+          atualizarPayloadApiFromForm(
+            {
+              nome: item.nome,
+              tipo: item.tipo,
+              preco_venda: preco,
+              custo_compra: item.custo_compra,
+              rendimento: item.rendimento,
+              unidade_rendimento: item.unidade_rendimento,
+              tempo_producao: item.tempo_producao,
+              categoria: item.categoria,
+              incluir_custo_fixo: incluirCustoFixo,
+            },
+            { version: item.version, ativo: item.ativo ?? true, incluir_custo_fixo: incluirCustoFixo },
+          ),
+        );
+        if (tenantId) {
+          await queryClient.invalidateQueries({ queryKey: productsApiQueryKey(tenantId) });
+          await queryClient.invalidateQueries({
+            queryKey: produtoPrecosCanalPorProdutoQueryKey(tenantId, item.id),
+          });
+          if (revisaoImpactoEventoId) {
+            concluirRevisaoProdutoImpacto(
+              item.id,
+              'Preço atualizado com sucesso.',
+            );
+          } else {
+            marcarProdutoImpactoRevisado(tenantId, item.id);
+            setImpactoVersao((v) => v + 1);
+            dispararFlashProduto(item.id);
+            toast.success('✓ Preço salvo com sucesso.', { duration: 4000 });
+            fecharEditor();
+          }
+        } else {
+          dispararFlashProduto(item.id);
+          toast.success('✓ Preço salvo com sucesso.', { duration: 4000 });
+          fecharEditor();
+        }
+      } catch {
+        toast.error('Não foi possível salvar o preço. Tente novamente.');
+      } finally {
+        setSalvandoPreco(false);
+      }
+    },
+    [produtoSelecionado, isPreparo, tenantId, queryClient, fecharEditor, dispararFlashProduto, revisaoImpactoEventoId, concluirRevisaoProdutoImpacto, incluirCustoFixo],
+  );
+
+  const handleManterPrecoAtualImpacto = useCallback(() => {
+    if (!produtoSelecionado || !revisaoImpactoEventoId) return;
+    concluirRevisaoProdutoImpacto(produtoSelecionado.id, 'Produto revisado com sucesso.');
+  }, [produtoSelecionado, revisaoImpactoEventoId, concluirRevisaoProdutoImpacto]);
 
   const handleUsarPrecoSugerido = async () => {
-    if (!produtoSelecionado || precoSugerido <= 0 || isPreparo) return;
-    const item = produtoSelecionado as ProdutoListItem;
-    setSalvandoPreco(true);
-    try {
-      await updateProduct(
-        item.id,
-        atualizarPayloadApiFromForm(
-          {
-            nome: item.nome,
-            tipo: item.tipo,
-            preco_venda: precoSugerido,
-            custo_compra: item.custo_compra,
-            rendimento: item.rendimento,
-            unidade_rendimento: item.unidade_rendimento,
-            tempo_producao: item.tempo_producao,
-            categoria: item.categoria,
-          },
-          { version: item.version, ativo: item.ativo ?? true },
-        ),
-      );
-      if (tenantId) {
-        await queryClient.invalidateQueries({ queryKey: productsApiQueryKey(tenantId) });
-      }
-      setPrecoSimulado(precoSugerido);
-      toast.success('Preço de venda atualizado com sucesso.');
-    } catch {
-      toast.error('Não foi possível atualizar o preço. Tente novamente.');
-    } finally {
-      setSalvandoPreco(false);
-    }
+    if (precoSugerido <= 0) return;
+    await salvarPrecoProduto(precoSugerido);
+  };
+
+  const handleSalvarPrecoInformado = async () => {
+    if (precoSimulado <= 0) return;
+    await salvarPrecoProduto(precoSimulado);
   };
 
   const isLoading = loadingCatalog;
 
   if (isLoading) {
-    return (
-      <div className="space-y-6 animate-fade-in">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-32" />
-        <Skeleton className="h-64" />
-      </div>
-    );
+    return <PageLoadingSkeleton variant="blocks" className={classesRaizPrecificacao} />;
   }
 
   if (produtos.length === 0) {
     return (
-      <div className="space-y-6 animate-fade-in">
-        <h1 className="page-header">Precificação</h1>
+      <div className={classesRaizPrecificacao}>
+        <PageHeader titulo="Precificação" />
         <EmptyState
           icon={Package}
           titulo="Nenhum produto cadastrado"
@@ -724,20 +1309,59 @@ export default function Precificacao() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in pb-8">
-      <div>
-        <h1 className="page-header mb-1">Precificação</h1>
-        <p className="text-sm text-muted-foreground">
-          O que preciso precificar agora?
-        </p>
+    <div className={`${classesRaizPrecificacao} pb-8`}>
+      <PageHeader
+        titulo="Precificação"
+        descricao="Escolha um produto para consultar, revisar ou definir seu preço de venda."
+      />
+
+      {impactoConcluidoVisivel && (
+        <ImpactoConcluidoCard ingrediente={ingredienteImpactoRef.current} />
+      )}
+
+      {alertaImpacto && !impactoConcluidoVisivel && (
+        <CentralImpactoCard
+          impacto={alertaImpacto}
+          recolhido={impactoCardRecolhido}
+          revisaoIniciada={impactoRevisaoIniciada}
+          onRecolhidoChange={setImpactoCardRecolhido}
+          onRevisar={handleRevisarImpacto}
+          onVerDetalhes={() => setModalImpactoAberto(true)}
+        />
+      )}
+
+      <div ref={assistenteRef} className="scroll-mt-6 space-y-2">
+        <AssistenteInteligente
+          resumo={assistente.resumo}
+          onAcao={handleAcaoAssistente}
+          mensagemContexto={mensagemContextoAssistente}
+          pendenciaDestacada={pendenciaDestacadaAssistente}
+          className={guiaDashboardPrejuizo.destacar ? guiaDashboardPrejuizo.classeDestaque : undefined}
+        />
+        <PopoverOrientacaoGuia
+          aberto={guiaDashboardPrejuizo.popoverAberto}
+          onFechar={() => guiaDashboardPrejuizo.setPopoverAberto(false)}
+          mensagem={
+            guiaDashboardPrejuizo.contexto?.mensagemOrientacao ??
+            'Existem produtos sendo vendidos com prejuízo. Utilize o Assistente Inteligente para localizar rapidamente esses produtos e revisar seus preços.'
+          }
+        />
       </div>
 
+      <ModalDetalhesImpacto
+        aberto={modalImpactoAberto}
+        onAbertoChange={setModalImpactoAberto}
+        detalhes={alertaImpacto?.detalhesModal ?? null}
+      />
+
+      <div ref={maoObraRef} className="scroll-mt-6">
       <SecaoMaoDeObra
         aberta={maoObraAberta}
         onAbertaChange={setMaoObraAberta}
         configurada={maoObraConfigurada}
         totalParticipantes={totalParticipantes}
         totalEquipe={totalEquipe}
+        horasMensais={horasMensais}
         custoMinutoCalc={custoMinutoCalc}
         custoHoraCalc={custoHoraCalc}
         participantes={participantes}
@@ -745,473 +1369,513 @@ export default function Precificacao() {
         horasInput={horasInput}
         rotuloTempoPreparo={rotuloTempoPreparo}
         isRevendaSelecionado={isRevenda}
-        onAtualizarParticipante={atualizarParticipante}
-        onAdicionarParticipante={adicionarParticipante}
-        onRemoverParticipante={removerParticipante}
-        onDiasChange={(valor) => {
-          participantesEmEdicao.current = true;
-          setDiasInput(valor);
-        }}
-        onHorasChange={(valor) => {
-          participantesEmEdicao.current = true;
-          setHorasInput(valor);
-        }}
+        onAtualizarParticipante={maoDeObra.atualizarParticipante}
+        onAdicionarParticipante={maoDeObra.adicionarParticipante}
+        onRemoverParticipante={maoDeObra.removerParticipante}
+        onDiasChange={maoDeObra.atualizarDias}
+        onHorasChange={maoDeObra.atualizarHoras}
       />
+      </div>
+
+      <ProgressoPortfolioPrecificacao progresso={progressoPortfolio} />
 
       <div ref={listaProdutosRef} className="scroll-mt-6">
-        <PainelAtencaoPrecificacao
+        <ExecucaoPrecificacao
+          secaoListaRef={secaoListaRef}
           busca={busca}
           onBuscaChange={setBusca}
-          filtro={filtroPrecificacao}
-          onFiltroChange={setFiltroPrecificacao}
           resumo={resumoPrecificacao}
-          mensagem={mensagemAtencao}
           produtos={produtosFiltrados}
+          totalProdutosListaBase={produtosPainel.length}
+          onLimparBusca={() => {
+            setBusca('');
+            setNavegacaoLista(null);
+          }}
+          navegacaoLista={navegacaoLista}
+          produtosFlashSucesso={produtosFlashSucesso}
+          produtosDestaqueSaindo={produtosDestaqueSaindo}
           saudePorProduto={saudePorProduto}
-          produtoSelecionadoId={produtoSelecionadoId}
+          produtoSelecionadoId={editorAberto ? produtoSelecionadoId : ''}
           onSelecionarProduto={selecionarProduto}
-          onCriarFicha={irParaFichaTecnica}
-          todosSemFicha={todosVendidosSemFicha && filtroPrecificacao !== 'sem-ficha'}
+          onCriarFicha={abrirFichaNoProduto}
+          onAbrirPrecosCanal={abrirPrecosCanal}
+          canaisConfiguradosPorProduto={canaisConfiguradosPorProduto}
+          todosSemFicha={todosVendidosSemFicha}
           onIrProdutos={() => navigate('/produtos')}
-          onIrFichas={irParaFichaTecnica}
+          onIrFichas={resolverPrimeiraFichaPendente}
+          navegacaoAssistente={navegacaoAssistente}
         />
       </div>
 
-      {produtoSelecionado && (
-        <div ref={areaPrecificacaoRef} className="scroll-mt-6 space-y-6">
-          {/* Identificação do produto */}
-          <Card className={`border ${badgeSemantico.neutral}`}>
-            <CardContent className="pt-4 pb-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-semibold text-base">{formatarNomeExibicao(produtoSelecionado.nome)}</p>
-                <Badge variant="outline" className={`text-xs ${badgeSemantico.neutral}`}>
-                  {getTipoBadgeCurto(produtoSelecionado.tipo)}
-                </Badge>
-                <span className="text-sm text-muted-foreground">{getProdutoContexto(produtoSelecionado)}</span>
-              </div>
-            </CardContent>
-          </Card>
+      <EditorFichaTecnicaDialog
+        open={fichaDialogAberto}
+        onOpenChange={setFichaDialogAberto}
+        produtoId={fichaDialogProdutoId}
+        onSalvo={handleFichaSalva}
+      />
 
-          {/* Avisos orientativos */}
+      <EditorPrecificacaoShell
+        modo="dialog"
+        aberto={editorAberto}
+        onAbertoChange={(aberto) => { if (!aberto) fecharEditor(); }}
+        titulo={produtoSelecionado ? formatarNomeExibicao(produtoSelecionado.nome) : ''}
+        descricao={produtoSelecionado ? getProdutoContexto(produtoSelecionado) : ''}
+      >
+        {produtoSelecionado && (
+          <>
           {semFichaTecnica && (
-            <Alert className={`${badgeSemantico.critical} border`}>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription className="text-sm">
-                Este produto ainda não possui ficha técnica. Cadastre a ficha para calcular o preço corretamente.
-              </AlertDescription>
-            </Alert>
-          )}
-          {semPrecoVenda && (
-            <Alert className={`${badgeSemantico.attention} border`}>
-              <Info className="h-4 w-4" />
-              <AlertDescription className="text-sm">
-                Informe o preço de venda para calcular lucro e margem.
-              </AlertDescription>
-            </Alert>
+            <FeedbackPrecificacao
+              semantico="critical"
+              titulo="Ficha técnica pendente"
+              texto="Este produto ainda não possui ficha técnica. Cadastre a ficha para que o CustoCerto consiga calcular o custo com mais precisão."
+              destaque
+            />
           )}
           {semTempoProducao && (
-            <Alert className={`${badgeSemantico.attention} border`}>
-              <Info className="h-4 w-4" />
-              <AlertDescription className="text-sm">
-                ATENÇÃO: Informe o tempo de produção na ficha técnica para calcular a mão de obra.
-              </AlertDescription>
-            </Alert>
+            <FeedbackPrecificacao
+              semantico="attention"
+              titulo="Tempo de produção ausente"
+              texto="Informe o tempo de produção na ficha técnica para incluir a mão de obra no cálculo deste produto."
+              destaque
+            />
           )}
 
           {calculos && (
             <>
               {/* Composição do custo */}
               <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-base">Composição do custo</CardTitle>
-                  <CardDescription>
-                    Valores por unidade comercial
-                    {calculos.rendimentoComercial > 1 && (
-                      <> — receita dividida por {calculos.rendimentoComercial} unidades</>
-                    )}
-                    .
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-0 text-sm">
-                    <LinhaComposicaoCusto
-                      titulo={produtoSelecionado.tipo === 'revenda' ? 'Custo de compra' : 'Ingredientes'}
-                      descricao={
-                        produtoSelecionado.tipo === 'revenda'
-                          ? 'Valor pago na compra para revenda.'
-                          : 'Custo dos ingredientes utilizados.'
-                      }
-                      valor={formatarMoeda(calculos.custoProducaoBase)}
-                    />
-                    <LinhaComposicaoCusto
-                      titulo="Embalagem"
-                      descricao="Custo da embalagem utilizada."
-                      valor={formatarMoeda(calculos.custoEmbalagem)}
-                    />
-                    {!isRevenda && (
-                      <LinhaComposicaoCusto
-                        titulo="Mão de obra"
-                        descricao="Tempo de produção convertido em custo."
-                        valor={formatarMoeda(calculos.custoMaoDeObra)}
-                        extra={
-                          tempoProducaoMin > 0 ? (
-                            <span className="block text-xs text-muted-foreground font-normal">
-                              ({tempoProducaoMin} min)
-                            </span>
-                          ) : undefined
-                        }
-                      />
-                    )}
-                    <LinhaComposicaoCusto
-                      titulo="Parcela do custo fixo"
-                      descricao="Parcela dos custos fixos distribuída entre todas as unidades vendidas."
-                      valor={
-                        incluirCustoFixo
-                          ? formatarMoeda(calculos.custoFixoPorUnidade)
-                          : '—'
-                      }
-                      infoAction={
-                        <PopoverInfoParcelaCustoFixo
-                          totalCustosFixos={totalCustosFixosEfetivoValor}
-                          volumeMensal={volumeMensalEstimado}
-                          custoFixoPorUnidade={calculos.custoFixoPorUnidade}
-                        />
-                      }
-                    />
-                    {!incluirCustoFixo && (
-                      <p className="text-xs text-muted-foreground italic py-1">Custo fixo não incluído</p>
-                    )}
-                    <div className={`flex justify-between py-3 px-3 rounded-lg border mt-2 ${badgeSemantico.neutral}`}>
-                      <span className="font-medium">Custo total de produção</span>
-                      <span className="text-lg font-bold">{formatarMoeda(calculos.custoBasePrecificacao)}</span>
+                <CardContent className="py-3 px-4">
+                  <Collapsible open={composicaoCustoAberta} onOpenChange={setComposicaoCustoAberta}>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-xs font-medium text-muted-foreground">Custo total de produção</p>
+                        <p className="text-2xl font-bold tracking-tight">
+                          {formatarMoeda(calculos.custoBasePrecificacao)}
+                        </p>
+                      </div>
+                      <CollapsibleTrigger asChild>
+                        <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto h-8 shrink-0">
+                          {composicaoCustoAberta ? '▲ Ocultar composição do custo' : '▼ Ver composição do custo'}
+                        </Button>
+                      </CollapsibleTrigger>
                     </div>
-                  </div>
+                    <CollapsibleContent className="pt-3 space-y-4">
+                      <div className="space-y-1">
+                        <p className="text-base font-semibold">Composição do custo</p>
+                        <p className="text-sm text-muted-foreground">
+                          Valores por unidade comercial
+                          {calculos.rendimentoComercial > 1 && (
+                            <> — receita dividida por {calculos.rendimentoComercial} unidades</>
+                          )}
+                          .
+                        </p>
+                      </div>
 
-                  {incluirCustoFixo && (
-                    <FormulaCustoFixoPorUnidade
+                      <div className="space-y-0 text-sm">
+                        <LinhaComposicaoCusto
+                          titulo={produtoSelecionado.tipo === 'revenda' ? 'Custo de compra' : 'Ingredientes'}
+                          descricao={
+                            produtoSelecionado.tipo === 'revenda'
+                              ? 'Valor pago na compra para revenda.'
+                              : 'Custo dos ingredientes utilizados.'
+                          }
+                          valor={formatarMoeda(calculos.custoProducaoBase)}
+                        />
+                        <LinhaComposicaoCusto
+                          titulo="Embalagem"
+                          descricao="Custo da embalagem utilizada."
+                          valor={formatarMoeda(calculos.custoEmbalagem)}
+                        />
+                        {!isRevenda && (
+                          <LinhaComposicaoCusto
+                            titulo="Mão de obra"
+                            descricao="Tempo de produção convertido em custo."
+                            valor={formatarMoeda(calculos.custoMaoDeObra)}
+                            extra={
+                              tempoProducaoMin > 0 ? (
+                                <span className="block text-xs text-muted-foreground font-normal">
+                                  ({tempoProducaoMin} min)
+                                </span>
+                              ) : undefined
+                            }
+                          />
+                        )}
+
+                        <div className="rounded-lg border bg-muted/20 p-3 space-y-2">
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            Os custos fixos (aluguel, energia, internet etc.) não pertencem a um produto
+                            específico. Para incluí-los no cálculo, utilize a opção na área de preço
+                            recomendado.
+                          </p>
+                          <LinhaComposicaoCusto
+                            titulo="Parcela do custo fixo"
+                            descricao="Parcela dos custos fixos distribuída entre todas as unidades vendidas."
+                            valor={
+                              incluirCustoFixo
+                                ? formatarMoeda(calculos.custoFixoPorUnidade)
+                                : '—'
+                            }
+                            infoAction={
+                              <PopoverInfoParcelaCustoFixo
+                                totalCustosFixos={totalCustosFixosEfetivoValor}
+                                volumeMensal={volumeMensalEstimado}
+                                custoFixoPorUnidade={calculos.custoFixoPorUnidade}
+                              />
+                            }
+                          />
+                          {!incluirCustoFixo && (
+                            <p className="text-xs text-muted-foreground italic">
+                              Custo fixo não incluído neste cálculo.
+                            </p>
+                          )}
+                        </div>
+                        <div className={`flex justify-between py-3 px-3 rounded-lg border mt-2 ${badgeSemantico.neutral}`}>
+                          <span className="font-medium">Custo total de produção</span>
+                          <span className="text-lg font-bold">{formatarMoeda(calculos.custoBasePrecificacao)}</span>
+                        </div>
+                      </div>
+
+                      <InsightCustoFixoElevado
+                        custoFixoPorUnidade={calculos.custoFixoPorUnidade}
+                        custoTotalReferencia={calculos.custoTotalProduto}
+                        incluirCustoFixo={incluirCustoFixo}
+                      />
+                    </CollapsibleContent>
+                  </Collapsible>
+                </CardContent>
+              </Card>
+
+              {insightPreparo && (
+                <FeedbackPrecificacao semantico="neutral" texto={insightPreparo} />
+              )}
+
+              {!isPreparo && calculos.precoSugerido && (
+                <Card className="border shadow-sm bg-card">
+                  <CardHeader className="pb-2 pt-4 px-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1 min-w-0">
+                        <CardTitle className="text-base flex items-center gap-2">
+                          <Sparkles size={17} className="text-primary shrink-0" />
+                          Preço recomendado pelo CustoCerto
+                        </CardTitle>
+                        <CardDescription className="text-xs leading-snug">
+                          Considera os custos configurados e uma margem inicial como ponto de partida.
+                        </CardDescription>
+                      </div>
+                      <Badge variant="outline" className={`${badgeSemantico[SAUDE_MARGEM_RECOMENDADA.semantico]} text-xs shrink-0`}>
+                        {SAUDE_MARGEM_RECOMENDADA.label}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4 px-4 pb-4">
+                    <div className="rounded-lg border bg-muted/25 p-4 space-y-3">
+                      {precoVendaAtual > 0 ? (
+                        <div>
+                          <p className="text-xs font-medium text-muted-foreground">Preço praticado atualmente</p>
+                          <p className="text-2xl font-bold tracking-tight tabular-nums">
+                            {formatarMoeda(precoVendaAtual)}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">Preço praticado ainda não informado.</p>
+                      )}
+
+                      <div className="flex justify-center py-0.5" aria-hidden>
+                        <ArrowDown size={18} className="text-muted-foreground" />
+                      </div>
+
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground">Novo preço recomendado</p>
+                        <p className="text-4xl font-bold tracking-tight tabular-nums text-primary">
+                          {formatarMoeda(precoSugerido)}
+                        </p>
+                      </div>
+
+                      {precoVendaAtual > 0 && Math.abs(precoSugerido - precoVendaAtual) >= 0.0001 && (
+                        <div className="border-t pt-3">
+                          <p className="text-xs font-medium text-muted-foreground">Diferença necessária</p>
+                          <p
+                            className={`text-lg font-semibold tabular-nums ${
+                              precoSugerido > precoVendaAtual
+                                ? 'text-attention-surface-foreground'
+                                : 'text-positive-surface-foreground'
+                            }`}
+                          >
+                            {precoSugerido > precoVendaAtual ? '+' : ''}
+                            {formatarMoeda(precoSugerido - precoVendaAtual)}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {resumoImpactoFinanceiro && (
+                      <div
+                        className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm ${
+                          resumoImpactoFinanceiro.semantico === 'critical'
+                            ? badgeSemantico.critical
+                            : badgeSemantico.attention
+                        }`}
+                      >
+                        <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                        <p className="leading-snug">{resumoImpactoFinanceiro.texto}</p>
+                      </div>
+                    )}
+
+                    <AvisoImportantePrecificacao compact>
+                      <p>O preço recomendado é baseado nas informações cadastradas.</p>
+                      <p>Quanto mais completos os custos, mais preciso será o cálculo.</p>
+                    </AvisoImportantePrecificacao>
+
+                    <div className="flex items-center gap-3 rounded-md border px-3 py-2">
+                      <Switch
+                        checked={incluirCustoFixo}
+                        onCheckedChange={(marcado) => void handleIncluirCustoFixoChange(marcado)}
+                        disabled={salvandoPreferenciaCustoFixo}
+                      />
+                      <Label
+                        className="text-sm cursor-pointer font-medium"
+                        onClick={() => {
+                          if (!salvandoPreferenciaCustoFixo) {
+                            void handleIncluirCustoFixoChange(!incluirCustoFixo);
+                          }
+                        }}
+                      >
+                        Incluir custos fixos no cálculo
+                      </Label>
+                    </div>
+
+                    <ComoCustosFixosDistribuidosCollapsible
                       totalCustosFixos={totalCustosFixosEfetivoValor}
                       volumeMensal={volumeMensalEstimado}
                       custoFixoPorUnidade={calculos.custoFixoPorUnidade}
                     />
-                  )}
 
-                  <AjudaRateioCustosFixosCollapsible />
+                    <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5">
+                      <span>Referência inicial do CustoCerto:</span>
+                      <span className="font-medium text-foreground">{formatarPorcentagem(MARGEM_RECOMENDADA_PADRAO)}</span>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button type="button" className="text-muted-foreground hover:text-foreground inline-flex">
+                            <Info size={13} />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent className="max-w-xs text-xs">
+                          Sugestão inicial — ajuste conforme mercado, concorrência e estratégia de vendas.
+                        </TooltipContent>
+                      </Tooltip>
+                    </p>
 
-                  <InsightCustoFixoElevado
-                    custoFixoPorUnidade={calculos.custoFixoPorUnidade}
-                    custoTotalReferencia={calculos.custoTotalProduto}
-                    incluirCustoFixo={incluirCustoFixo}
-                  />
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                      <ItemBasePreco
+                        incluido={calculos.custoProducaoBase > 0}
+                        label={isRevenda ? 'Custo de compra' : 'Ingredientes'}
+                      />
+                      <ItemBasePreco
+                        incluido={calculos.custoEmbalagem > 0}
+                        label="Embalagem"
+                      />
+                      {!isRevenda && (
+                        <ItemBasePreco
+                          incluido={calculos.custoMaoDeObra > 0}
+                          label="Mão de obra"
+                        />
+                      )}
+                      <ItemBasePreco
+                        incluido={incluirCustoFixo}
+                        label="Custos fixos"
+                        motivoNeutro={incluirCustoFixo ? 'não configurada' : 'não incluído'}
+                      />
+                    </div>
 
-                  <div className="flex items-center gap-3 pt-1">
-                    <Switch checked={incluirCustoFixo} onCheckedChange={setIncluirCustoFixo} />
-                    <Label
-                      className="text-sm cursor-pointer"
-                      onClick={() => setIncluirCustoFixo(!incluirCustoFixo)}
+                    <Button
+                      onClick={() => void handleUsarPrecoSugerido()}
+                      disabled={salvandoPreco}
+                      className="w-full sm:w-auto"
                     >
-                      Incluir parcela do custo fixo no cálculo
-                    </Label>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Insights */}
-              {insightConsultivo && (
-                <Alert className={`${badgeSemantico[semanticoInsight]} border`}>
-                  <Info className="h-4 w-4" />
-                  <AlertDescription className="text-sm">{insightConsultivo}</AlertDescription>
-                </Alert>
-              )}
-
-              {!isPreparo && calculos.precoSugerido && (
-                <Card className={`border ${badgeSemantico.attention}`}>
-                  <CardHeader className="pb-3">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-2">
-                        <CardTitle className="text-base flex items-center gap-2">
-                          <Sparkles size={18} />
-                          Preço recomendado pelo CustoCerto
-                        </CardTitle>
-                        <CardDescription>
-                          Este valor considera todos os custos do produto e usa uma recomendação inicial para apoiar sua decisão.
-                        </CardDescription>
-                      </div>
-                      <Badge variant="outline" className={`${badgeSemantico[saudeMargemRecomendada.semantico]} text-xs`}>
-                        {saudeMargemRecomendada.label}
-                      </Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-5">
-                    <div className="space-y-2">
-                      <p className="text-xs text-muted-foreground">Preço recomendado</p>
-                      <p className="text-4xl font-bold">{formatarMoeda(precoSugerido)}</p>
-                      <p className="text-sm text-muted-foreground">
-                        Como ponto de partida, o CustoCerto sugere este valor para ajudar na sua tomada de decisão.
-                      </p>
-                    </div>
-
-                    <div className="rounded-lg border bg-background/70 p-4 space-y-2">
-                      <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <span className="text-muted-foreground">Nossa recomendação</span>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <button type="button" className="text-muted-foreground hover:text-foreground">
-                              <Info size={14} />
-                            </button>
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-xs">
-                            A margem recomendada representa uma referencia inicial baseada em uma faixa considerada saudavel para pequenos negocios.
-                            {' '}Voce pode aumenta-la ou reduzi-la conforme seu mercado, concorrencia e estrategia de vendas.
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
-                      <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
-                        <span className="text-3xl font-bold">{formatarPorcentagem(lucroDesejadoPercent)}</span>
-                        <span className="text-sm text-muted-foreground">Faixa saudável: 35% a 45%</span>
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        Essa e uma referencia inicial. Voce pode aumentar ou reduzir essa margem conforme seu mercado, concorrencia e estrategia de vendas.
-                      </p>
-                    </div>
-
-                    <div className="space-y-1">
-                      <p className="text-xs font-medium text-muted-foreground">Baseado em:</p>
-                      <div className="flex flex-wrap gap-x-4 gap-y-1">
-                        <ItemBasePreco incluido label={isRevenda ? 'Custo de compra' : 'Ingredientes'} />
-                        <ItemBasePreco incluido={calculos.custoEmbalagem > 0} label="Embalagem" />
-                        <ItemBasePreco incluido={calculos.custoMaoDeObra > 0} label="Mão de obra" />
-                        <ItemBasePreco incluido={incluirCustoFixo} label="Custos fixos" />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <Button
-                        onClick={() => void handleUsarPrecoSugerido()}
-                        disabled={salvandoPreco}
-                        className="w-full sm:w-auto"
-                      >
-                        <Save size={16} className="mr-2" />
-                        {salvandoPreco ? 'Salvando...' : 'Usar preço recomendado'}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full sm:w-auto"
-                        onClick={() => setSimuladorAberto((prev) => !prev)}
-                      >
-                        Simular outro preço
-                      </Button>
-                    </div>
-
-                    {recomendacaoAutomatica && (
-                      <Alert className={`${badgeSemantico[recomendacaoAutomatica.semantico]} border`}>
-                        <Info className="h-4 w-4" />
-                        <AlertDescription className="text-sm">
-                          <span>{recomendacaoAutomatica.texto}</span>
-                          {'complemento' in recomendacaoAutomatica && recomendacaoAutomatica.complemento ? (
-                            <span className="block mt-1">{recomendacaoAutomatica.complemento}</span>
-                          ) : null}
-                        </AlertDescription>
-                      </Alert>
-                    )}
-
-                    <Collapsible open={estrategiaAberta} onOpenChange={setEstrategiaAberta}>
-                      <CollapsibleTrigger asChild>
-                        <button
-                          type="button"
-                          className="flex w-full items-center justify-between gap-3 rounded-lg border bg-background px-4 py-3 text-left transition-colors hover:bg-muted/40"
-                        >
-                          <div className="space-y-1">
-                            <div className="inline-flex items-center gap-2 text-sm font-medium">
-                              <Settings2 size={15} />
-                              Personalizar estratégia de precificação
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              Altere a margem recomendada caso queira utilizar outra estratégia.
-                            </p>
-                          </div>
-                          {estrategiaAberta ? (
-                            <ChevronUp size={16} className="shrink-0 text-muted-foreground" />
-                          ) : (
-                            <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
-                          )}
-                        </button>
-                      </CollapsibleTrigger>
-                      <CollapsibleContent className="pt-4">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div>
-                            <Label className="input-label">Lucro desejado por unidade</Label>
-                            <InputMoeda value={lucroDesejadoReais} onChange={handleLucroReaisChange} className="bg-background" />
-                          </div>
-                          <div>
-                            <Label className="input-label">Margem desejada</Label>
-                            <div className="flex items-center gap-2">
-                              <Input
-                                type="number"
-                                value={lucroDesejadoPercent}
-                                onChange={(e) => handleLucroPercentChange(Number(e.target.value))}
-                                className="bg-background"
-                                step="0.5"
-                                min="0"
-                              />
-                              <span className="text-muted-foreground">%</span>
-                            </div>
-                          </div>
-                        </div>
-                      </CollapsibleContent>
-                    </Collapsible>
+                      <Save size={16} className="mr-2" />
+                      {salvandoPreco ? 'Salvando...' : 'Usar preço recomendado'}
+                    </Button>
                   </CardContent>
                 </Card>
               )}
 
               {!isPreparo && (
-                <Collapsible open={simuladorAberto} onOpenChange={setSimuladorAberto}>
-                  <Card>
-                    <CardHeader className="pb-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <CardTitle className="text-base">Definir / Simular preço de venda</CardTitle>
-                          <CardDescription>
-                            Informe um preço para descobrir automaticamente seu lucro e margem.
+                <div className="space-y-2">
+                  {calculos.precoSugerido && (
+                    <p className="text-center text-sm text-muted-foreground">ou personalize</p>
+                  )}
+
+                  <Collapsible open={personalizacaoAberta} onOpenChange={setPersonalizacaoAberta}>
+                    <CollapsibleTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full justify-between font-medium h-9"
+                      >
+                        <span>
+                          {personalizacaoAberta
+                            ? '▲ Personalizar seu preço de venda'
+                            : '▼ Personalizar seu preço de venda'}
+                        </span>
+                      </Button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="pt-3">
+                      <Card>
+                        <CardHeader className="pb-1 pt-4 px-4">
+                          <CardTitle className="text-base">Personalizar seu preço de venda</CardTitle>
+                          <CardDescription className="text-xs">
+                            Por quanto você deseja vender este produto?
                           </CardDescription>
-                        </div>
-                        <CollapsibleTrigger asChild>
-                          <Button type="button" variant="ghost" size="sm">
-                            {simuladorAberto ? 'Recolher' : 'Expandir'}
-                          </Button>
-                        </CollapsibleTrigger>
+                        </CardHeader>
+                        <CardContent className="space-y-3 px-4 pb-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <Label className="input-label">Preço de venda praticado</Label>
+                        <InputMoeda
+                          value={precoSimulado}
+                          onChange={handlePrecoPersonalizadoChange}
+                          className="bg-background"
+                        />
                       </div>
-                    </CardHeader>
-                    <CollapsibleContent>
-                      <CardContent className="space-y-4 pt-1">
-                        <div>
-                          <Label className="input-label">Preço de venda</Label>
-                          <InputMoeda value={precoSimulado} onChange={setPrecoSimulado} className="bg-background" />
-                          {precoVendaAtual > 0 && precoSimulado !== precoVendaAtual && (
-                            <p className="text-xs text-muted-foreground mt-1">
-                              Preço cadastrado: {formatarMoeda(precoVendaAtual)}
-                            </p>
-                          )}
+                      <div>
+                        <Label className="input-label">Margem desejada</Label>
+                        <div className="relative">
+                          <Input
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            max={99.9}
+                            step={0.1}
+                            value={margemDesejada > 0 || precoSimulado > 0 ? margemDesejada : ''}
+                            onChange={(e) => {
+                              const bruto = e.target.value;
+                              if (bruto === '') {
+                                handleMargemDesejadaChange(0);
+                                return;
+                              }
+                              const valor = Number.parseFloat(bruto.replace(',', '.'));
+                              if (!Number.isFinite(valor)) return;
+                              handleMargemDesejadaChange(valor);
+                            }}
+                            className="bg-background pr-8"
+                            aria-invalid={!margemLiquidaValida(margemDesejada) && margemDesejada !== 0}
+                          />
+                          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                            %
+                          </span>
                         </div>
-
-                        {precoSimulado > 0 && (
-                          <>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                              <CardConsultivo
-                                titulo="Lucro por unidade"
-                                valor={formatarMoeda(calculos.analisado.lucroLiquido)}
-                                semantico={semanticoLucro(calculos.analisado.lucroLiquido, calculos.analisado.margemLiquida)}
-                              />
-                              <CardConsultivo
-                                titulo="Margem"
-                                valor={formatarPorcentagem(calculos.analisado.margemLiquida)}
-                                sub="% sobre o preço"
-                                semantico={semanticoLucro(calculos.analisado.lucroLiquido, calculos.analisado.margemLiquida)}
-                              />
-                              <CardConsultivo
-                                titulo="Markup"
-                                valor={formatarPorcentagem(calculos.analisado.markup)}
-                                sub="% sobre o custo"
-                                semantico="neutral"
-                              />
-                              <CardConsultivo
-                                titulo="Lucro sobre custo"
-                                valor={formatarPorcentagem(calculos.analisado.percentualLucro)}
-                                semantico="neutral"
-                              />
-                              <CardConsultivo
-                                titulo="Retorno"
-                                valor={formatarPorcentagem(calculos.analisado.retorno)}
-                                sub="Sobre o investimento"
-                                semantico="neutral"
-                              />
-                            </div>
-
-                            {precoMinimoSeguro > 0 && (
-                              <div className={`rounded-lg border p-4 ${badgeSemantico.neutral}`}>
-                                <p className="text-xs text-muted-foreground">Preço mínimo sem prejuízo</p>
-                                <p className="text-2xl font-bold mt-1">{formatarMoeda(precoMinimoSeguro)}</p>
-                                <p className="text-xs text-muted-foreground mt-2">
-                                  Abaixo deste valor o produto passa a gerar prejuízo.
-                                </p>
-                              </div>
-                            )}
-                          </>
+                        {!margemLiquidaValida(margemDesejada) && margemDesejada !== 0 && (
+                          <p className="text-xs text-destructive mt-1">
+                            Informe uma margem entre 0% e menos de 100%.
+                          </p>
                         )}
-                      </CardContent>
-                    </CollapsibleContent>
-                  </Card>
-                </Collapsible>
-              )}
-
-              {/* Taxas para simulação */}
-              {taxasSimuladas.length > 0 && (
-                <Collapsible open={editandoTaxas} onOpenChange={setEditandoTaxas}>
-                  <Card>
-                    <CardHeader className="pb-2">
-                      <div className="flex items-center justify-between">
-                        <CardTitle className="text-base flex items-center gap-2">
-                          <Edit3 size={18} />
-                          Taxas de venda para simulação
-                        </CardTitle>
-                        <CollapsibleTrigger asChild>
-                          <Button variant="ghost" size="sm">
-                            {editandoTaxas ? 'Fechar' : 'Editar taxas'}
-                          </Button>
-                        </CollapsibleTrigger>
                       </div>
-                      <CardDescription>
-                        Taxas de cartão, iFood, etc. Usado apenas para simulação.
-                      </CardDescription>
-                    </CardHeader>
-                    <CollapsibleContent>
-                      <CardContent className="pt-4">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                          {taxasSimuladas.map((taxa) => (
-                            <div key={taxa.nome} className="flex items-center gap-2 p-3 bg-muted/30 rounded-lg">
-                              <div className="flex-1">
-                                <p className="text-sm font-medium">{taxa.nome}</p>
-                                <p className="text-xs text-muted-foreground">
-                                  Original: {taxa.tipo === 'percentual' ? `${taxa.valorOriginal}%` : formatarMoeda(taxa.valorOriginal)}
-                                </p>
-                              </div>
-                              <Input
-                                type="number"
-                                value={taxa.valorSimulado}
-                                onChange={(e) => atualizarTaxaSimulada(taxa.nome, Number(e.target.value))}
-                                className="w-20 bg-background"
-                                step="0.1"
-                                min="0"
-                              />
-                              <span className="text-sm text-muted-foreground w-6">
-                                {taxa.tipo === 'percentual' ? '%' : ''}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </CardContent>
-                    </CollapsibleContent>
-                  </Card>
-                </Collapsible>
-              )}
+                    </div>
+                    {precoVendaAtual > 0 && precoSimulado !== precoVendaAtual && (
+                      <p className="text-xs text-muted-foreground">
+                        Preço praticado salvo: {formatarMoeda(precoVendaAtual)}
+                      </p>
+                    )}
 
-              {(calculos.taxasProduto.percentuais > 0 || calculos.taxasProduto.fixos > 0) && (
-                <div className={`rounded-lg border p-4 ${badgeSemantico.neutral}`}>
-                  <div className="flex items-center gap-2 text-sm flex-wrap">
-                    <span className="text-muted-foreground">Taxas aplicadas:</span>
-                    {calculos.taxasProduto.percentuais > 0 && (
-                      <Badge variant="outline">{calculos.taxasProduto.percentuais}%</Badge>
+                    {precoEmAnalise > 0 && (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <CardConsultivo
+                            titulo="Lucro por unidade"
+                            valor={formatarMoeda(calculos.analisado.lucroLiquido)}
+                            semantico={semanticoLucro(calculos.analisado.lucroLiquido, calculos.analisado.margemLiquida)}
+                          />
+                          <CardConsultivo
+                            titulo="Margem"
+                            valor={formatarPorcentagem(calculos.analisado.margemLiquida)}
+                            sub="% sobre o preço"
+                            semantico={semanticoLucro(calculos.analisado.lucroLiquido, calculos.analisado.margemLiquida)}
+                            ajuda={AJUDA_MARGEM}
+                          />
+                          <CardConsultivo
+                            titulo="Markup"
+                            valor={formatarPorcentagem(calculos.analisado.markup)}
+                            sub="% sobre o custo"
+                            semantico="neutral"
+                            ajuda={AJUDA_MARKUP}
+                          />
+                        </div>
+
+                        {precoMinimoSeguro > 0 && (
+                          <div className={`rounded-lg border p-3 ${badgeSemantico.neutral}`}>
+                            <p className="text-xs text-muted-foreground">
+                              {incluirCustoFixo
+                                ? 'Preço mínimo considerando custos fixos'
+                                : 'Preço mínimo para cobrir o custo de produção'}
+                            </p>
+                            <p className="text-xl font-bold mt-0.5">{formatarMoeda(precoMinimoSeguro)}</p>
+                            {!incluirCustoFixo && (
+                              <p className="text-xs text-muted-foreground mt-1">
+                                Abaixo deste valor o produto passa a gerar prejuízo na produção.
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {diagnosticoPreco && (
+                          <FeedbackPrecificacao
+                            semantico={diagnosticoPreco.semantico}
+                            titulo={diagnosticoPreco.titulo}
+                            texto={diagnosticoPreco.texto}
+                            destaque={diagnosticoPreco.destaque}
+                          />
+                        )}
+
+                        <div className="flex flex-col sm:flex-row flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          onClick={() => void handleSalvarPrecoInformado()}
+                          disabled={salvandoPreco || precoSimulado <= 0}
+                          className="w-full sm:w-auto"
+                        >
+                          <Save size={16} className="mr-2" />
+                          {salvandoPreco ? 'Salvando...' : 'Usar preço personalizado'}
+                        </Button>
+                        {revisaoImpactoEventoId && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={handleManterPrecoAtualImpacto}
+                            disabled={salvandoPreco}
+                            className="w-full sm:w-auto"
+                          >
+                            Manter preço praticado
+                          </Button>
+                        )}
+                        </div>
+                      </>
                     )}
-                    {calculos.taxasProduto.fixos > 0 && (
-                      <Badge variant="outline">{formatarMoeda(calculos.taxasProduto.fixos)} fixo</Badge>
-                    )}
+                        </CardContent>
+                      </Card>
+                    </CollapsibleContent>
+                  </Collapsible>
+
+                  <div
+                    id={ID_SECAO_PRECIFICACAO_CANAL}
+                    ref={secaoPrecificacaoCanalRef}
+                    className="scroll-mt-4"
+                  >
+                    <SecaoPrecificacaoPorCanal
+                      aberta={precificacaoCanalAberta}
+                      onAbertaChange={setPrecificacaoCanalAberta}
+                      produtoId={produtoSelecionado.id}
+                      precoRecomendadoBase={precoSugerido > 0 ? precoSugerido : precoVendaAtual}
+                      custoUnitario={custoBasePrecificacao}
+                    />
                   </div>
                 </div>
               )}
+
             </>
           )}
-        </div>
-      )}
+          </>
+        )}
+      </EditorPrecificacaoShell>
     </div>
   );
 }

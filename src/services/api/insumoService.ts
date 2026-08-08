@@ -27,3 +27,11 @@ export function updateInsumo(id: string, body: InsumoUpdateApi): Promise<InsumoA
 export function deleteInsumo(id: string): Promise<void> {
   return apiDelete(`${INSUMOS_BASE}/${id}`);
 }
+
+/** GET /api/v1/insumos/{id}/produtos-dependentes — produtos cuja ficha usa este insumo */
+export function fetchProdutosDependentesDoInsumo(
+  insumoId: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  return apiGet<string[]>(`${INSUMOS_BASE}/${insumoId}/produtos-dependentes`, { signal });
+}

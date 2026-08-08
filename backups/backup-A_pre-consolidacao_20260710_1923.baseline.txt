@@ -1,0 +1,34 @@
+Backup A — baseline pré-consolidação
+Gerado em: 2026-07-10 19:23 (local)
+Arquivo: backup-A_pre-consolidacao_20260710_1923.dump
+Tamanho: 110040 bytes
+Validação: pg_restore -l OK
+
+Container: custocerto-postgres
+Porta: 55432
+Volume: c7693917830a0b91b68820e20e2b1ca155f456885ac4b0fae0bcd2e40e040c20
+Git: 567d25b (recovery/restaurar-lapidacoes)
+Flyway: v18 — canais venda precificacao
+
+Tenant oficial: c154e509-0446-4f4b-b7d0-58aea1e03378
+Tenant MVP: 609b7eec-cffd-4e00-b814-166ccf6ead53
+
+CONTAGENS BASELINE
+==================
+OFICIAL|produto|12
+OFICIAL|insumo|21
+OFICIAL|ficha_tecnica|2
+OFICIAL|ficha_tecnica_item|7
+OFICIAL|taxa_venda|0
+OFICIAL|custo_fixo|4
+OFICIAL|despesa_variavel|0
+OFICIAL|faturamento_diario|0
+MVP|produto|14
+MVP|insumo|18
+MVP|ficha_tecnica|3
+MVP|taxa_venda|2
+MVP|migracao_id_map|44
+
+DELTA ESPERADO PÓS-CONSOLIDAÇÃO (oficial)
+produto +2, insumo +4, ficha_tecnica +2, ficha_tecnica_item +9, taxa_venda +2
+MVP: inalterado

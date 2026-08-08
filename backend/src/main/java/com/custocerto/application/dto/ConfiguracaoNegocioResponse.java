@@ -10,6 +10,7 @@ public record ConfiguracaoNegocioResponse(
         UUID negocioId,
         String negocioNome,
         BigDecimal salarioProducao,
+        BigDecimal proLabore,
         short diasProducaoMes,
         BigDecimal horasProducaoDia,
         BigDecimal custoHoraTrabalho,

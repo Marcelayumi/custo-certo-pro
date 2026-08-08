@@ -3,6 +3,7 @@ package com.custocerto.presentation.controller;
 import com.custocerto.application.dto.AuthResponse;
 import com.custocerto.application.dto.AuthUserResponse;
 import com.custocerto.application.dto.ForgotPasswordRequest;
+import com.custocerto.application.dto.FotoPerfilUpdateRequest;
 import com.custocerto.application.dto.LoginRequest;
 import com.custocerto.application.dto.MessageResponse;
 import com.custocerto.application.dto.RegisterRequest;
@@ -16,11 +17,15 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -70,12 +75,28 @@ public class AuthController {
     @GetMapping("/me")
     @Operation(summary = "Usuário autenticado atual")
     public ResponseEntity<AuthUserResponse> me() {
+        return ResponseEntity.ok(authService.me(currentUserId()));
+    }
+
+    @PutMapping("/me/foto")
+    @Operation(summary = "Atualizar foto de perfil (substitui a anterior)")
+    public ResponseEntity<AuthUserResponse> atualizarFoto(@Valid @RequestBody FotoPerfilUpdateRequest request) {
+        return ResponseEntity.ok(authService.atualizarFotoPerfil(currentUserId(), request.dataUrl()));
+    }
+
+    @DeleteMapping("/me/foto")
+    @Operation(summary = "Remover foto de perfil")
+    public ResponseEntity<AuthUserResponse> removerFoto() {
+        return ResponseEntity.ok(authService.removerFotoPerfil(currentUserId()));
+    }
+
+    private UUID currentUserId() {
         var user = authenticatedUserHolder.getCurrentUser()
                 .orElseThrow(() -> new BusinessException(
                         "NAO_AUTENTICADO",
                         "Usuário não autenticado.",
                         HttpStatus.UNAUTHORIZED
                 ));
-        return ResponseEntity.ok(authService.me(user.userId()));
+        return user.userId();
     }
 }

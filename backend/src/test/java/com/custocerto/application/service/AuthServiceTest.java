@@ -5,6 +5,7 @@ import com.custocerto.application.dto.RegisterRequest;
 import com.custocerto.config.MvpTenantProperties;
 import com.custocerto.exception.BusinessException;
 import com.custocerto.infrastructure.persistence.entity.NegocioEntity;
+import com.custocerto.infrastructure.persistence.entity.UsuarioAppEntity;
 import com.custocerto.infrastructure.persistence.repository.ConfiguracaoNegocioJpaRepository;
 import com.custocerto.infrastructure.persistence.repository.NegocioJpaRepository;
 import com.custocerto.infrastructure.persistence.repository.UsuarioAppJpaRepository;
@@ -77,18 +78,25 @@ class AuthServiceTest {
         });
         when(jwtService.buildAuthResponse(any())).thenReturn(
                 new com.custocerto.application.dto.AuthResponse("token", "Bearer", 28800L,
-                        new com.custocerto.application.dto.AuthUserResponse(UUID.randomUUID(), "novo@test.com", "Novo Usuário", UUID.randomUUID()))
+                        new com.custocerto.application.dto.AuthUserResponse(
+                                UUID.randomUUID(), "novo@test.com", "Novo Usuário", UUID.randomUUID(), null))
         );
 
-        authService.register(new RegisterRequest("novo@test.com", "senha123", "Novo Usuário"));
+        authService.register(new RegisterRequest("novo@test.com", "Abcdef1!", "Novo Usuário"));
 
         ArgumentCaptor<com.custocerto.infrastructure.persistence.entity.UsuarioAppEntity> captor =
                 ArgumentCaptor.forClass(com.custocerto.infrastructure.persistence.entity.UsuarioAppEntity.class);
         verify(usuarioAppJpaRepository).save(captor.capture());
 
         assertEquals("novo@test.com", captor.getValue().getEmail());
-        assertTrue(passwordEncoder.matches("senha123", captor.getValue().getSenhaHash()));
+        assertTrue(passwordEncoder.matches("Abcdef1!", captor.getValue().getSenhaHash()));
         assertNotNull(captor.getValue().getNegocioId());
+    }
+
+    @Test
+    void register_rejeitaSenhaFraca() {
+        assertThrows(BusinessException.class, () ->
+                authService.register(new RegisterRequest("novo@test.com", "12345678", "Novo Usuário")));
     }
 
     @Test
@@ -97,5 +105,39 @@ class AuthServiceTest {
 
         assertThrows(BusinessException.class, () ->
                 authService.login(new LoginRequest("user@test.com", "errada")));
+    }
+
+    @Test
+    void atualizarFotoPerfil_salvaDataUrl() {
+        UUID userId = UUID.randomUUID();
+        UsuarioAppEntity usuario = new UsuarioAppEntity();
+        usuario.setId(userId);
+        usuario.setEmail("user@test.com");
+        usuario.setNome("User");
+        usuario.setNegocioId(UUID.randomUUID());
+        usuario.setAtivo(true);
+        usuario.setSenhaHash("hash");
+        usuario.setCriadoEm(java.time.OffsetDateTime.now());
+        usuario.setAtualizadoEm(java.time.OffsetDateTime.now());
+
+        when(usuarioAppJpaRepository.findById(userId)).thenReturn(Optional.of(usuario));
+        when(usuarioAppJpaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(jwtService.toUserResponse(any())).thenAnswer(inv -> {
+            UsuarioAppEntity u = inv.getArgument(0);
+            return new com.custocerto.application.dto.AuthUserResponse(
+                    u.getId(), u.getEmail(), u.getNome(), u.getNegocioId(), u.getFotoPerfil());
+        });
+
+        String dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+        var response = authService.atualizarFotoPerfil(userId, dataUrl);
+
+        assertEquals(dataUrl, response.fotoUrl());
+        assertEquals(dataUrl, usuario.getFotoPerfil());
+    }
+
+    @Test
+    void validarDataUrlFoto_rejeitaFormatoInvalido() {
+        assertThrows(BusinessException.class, () ->
+                AuthService.validarDataUrlFoto("https://example.com/foto.png"));
     }
 }

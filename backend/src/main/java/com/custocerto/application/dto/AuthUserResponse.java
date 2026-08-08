@@ -6,6 +6,7 @@ public record AuthUserResponse(
         UUID id,
         String email,
         String nome,
-        UUID negocioId
+        UUID negocioId,
+        String fotoUrl
 ) {
 }

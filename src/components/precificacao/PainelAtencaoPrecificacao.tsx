@@ -1,130 +1,433 @@
+import { useMemo, useCallback, useState, useEffect, type RefObject } from 'react';
 import { Search } from 'lucide-react';
-import { CardIndicadorFiltro } from '@/components/precificacao/CardIndicadorFiltro';
 import { CardProdutoPrecificacao } from '@/components/precificacao/CardProdutoPrecificacao';
-import { ControleListaProdutosExpansivel } from '@/components/ui/ExpandableProductSection';
+import { SecaoCanaisVendaGlobal } from '@/components/precificacao/SecaoCanaisVendaGlobal';
+import { SecaoCategoriaPrecificacao } from '@/components/precificacao/SecaoCategoriaPrecificacao';
+import { CabecalhoSecaoCatalogo } from '@/components/ui/CabecalhoSecaoCatalogo';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { useListaProdutosExpansivel } from '@/hooks/useListaProdutosExpansivel';
 import type { ProductHealth } from '@/lib/productHealth';
 import {
-  INDICADORES_RESUMO_PRECIFICACAO,
-  type FiltroPrecificacao,
+  SECOES_CATEGORIA_PRECIFICACAO,
+  agruparProdutosPrecificacaoPorCategoria,
+  CLASSE_TITULO_SECAO_PRECIFICACAO,
+  type GrupoCategoriaPrecificacao,
+  type NavegacaoAssistentePendencia,
   type ProdutoPainelPrecificacao,
   type ResumoPrecificacao,
-  valorIndicadorResumo,
+  type SemanticoIndicadorPrecificacao,
 } from '@/lib/precificacao/painelPrecificacao';
 
-type PainelAtencaoPrecificacaoProps = {
-  busca: string;
-  onBuscaChange: (valor: string) => void;
-  filtro: FiltroPrecificacao;
-  onFiltroChange: (filtro: FiltroPrecificacao) => void;
-  resumo: ResumoPrecificacao;
-  mensagem: string;
-  produtos: ProdutoPainelPrecificacao[];
-  saudePorProduto: Map<string, ProductHealth>;
-  produtoSelecionadoId: string;
-  onSelecionarProduto: (id: string) => void;
-  onCriarFicha: (id: string) => void;
-  todosSemFicha: boolean;
-  onIrProdutos: () => void;
-  onIrFichas: () => void;
+export type NavegacaoIndicadorLista = {
+
+  sequencia: number;
+
+  produtoIds: string[];
+
+  categoriasAbertas: GrupoCategoriaPrecificacao[];
+
+  semantico: SemanticoIndicadorPrecificacao;
+
+  expandirProdutosDestacados?: boolean;
+
 };
 
-export function PainelAtencaoPrecificacao({
+
+
+export type PainelAtencaoPrecificacaoProps = {
+
+  secaoListaRef?: RefObject<HTMLDivElement>;
+
+  busca: string;
+
+  onBuscaChange: (valor: string) => void;
+
+  resumo: ResumoPrecificacao;
+
+  tituloListagem?: string | null;
+
+  produtos: ProdutoPainelPrecificacao[];
+
+  totalProdutosListaBase: number;
+
+  onLimparBusca: () => void;
+
+  navegacaoLista: NavegacaoIndicadorLista | null;
+
+  produtosFlashSucesso: Set<string>;
+
+  produtosDestaqueSaindo?: Set<string>;
+
+  saudePorProduto: Map<string, ProductHealth>;
+
+  produtoSelecionadoId: string;
+
+  onSelecionarProduto: (id: string) => void;
+
+  onCriarFicha: (id: string) => void;
+
+  onAbrirPrecosCanal?: (id: string) => void;
+
+  canaisConfiguradosPorProduto?: Map<string, boolean>;
+
+  todosSemFicha: boolean;
+
+  onIrProdutos: () => void;
+
+  onIrFichas: () => void;
+
+  navegacaoAssistente?: NavegacaoAssistentePendencia | null;
+
+};
+
+
+
+/** Busca rápida + lista de produtos — zona de execução da tela. */
+
+export function ExecucaoPrecificacao({
+
+  secaoListaRef,
+
   busca,
+
   onBuscaChange,
-  filtro,
-  onFiltroChange,
+
   resumo,
-  mensagem,
+
+  tituloListagem,
+
   produtos,
+
+  totalProdutosListaBase,
+
+  onLimparBusca,
+
+  navegacaoLista,
+
+  produtosFlashSucesso,
+
+  produtosDestaqueSaindo = new Set(),
+
   saudePorProduto,
+
   produtoSelecionadoId,
+
   onSelecionarProduto,
+
   onCriarFicha,
+
+  onAbrirPrecosCanal,
+
+  canaisConfiguradosPorProduto,
+
   todosSemFicha,
+
   onIrProdutos,
+
   onIrFichas,
-}: PainelAtencaoPrecificacaoProps) {
+
+  navegacaoAssistente = null,
+
+}: Pick<
+
+  PainelAtencaoPrecificacaoProps,
+
+  | 'secaoListaRef'
+
+  | 'busca'
+
+  | 'onBuscaChange'
+
+  | 'resumo'
+
+  | 'tituloListagem'
+
+  | 'produtos'
+
+  | 'totalProdutosListaBase'
+
+  | 'onLimparBusca'
+
+  | 'navegacaoLista'
+
+  | 'produtosFlashSucesso'
+
+  | 'produtosDestaqueSaindo'
+
+  | 'saudePorProduto'
+
+  | 'produtoSelecionadoId'
+
+  | 'onSelecionarProduto'
+
+  | 'onCriarFicha'
+
+  | 'onAbrirPrecosCanal'
+
+  | 'canaisConfiguradosPorProduto'
+
+  | 'todosSemFicha'
+
+  | 'onIrProdutos'
+
+  | 'onIrFichas'
+
+  | 'navegacaoAssistente'
+
+>) {
+
+  const [produtosExpandidos, setProdutosExpandidos] = useState<Set<string>>(() => new Set());
+
   const buscaAtiva = busca.trim().length > 0;
-  const { listaProgressiva, expandir, recolher } = useListaProdutosExpansivel(
-    produtos,
-    buscaAtiva,
+
+  const produtosDestacados = useMemo(
+
+    () => new Set(navegacaoLista?.produtoIds ?? []),
+
+    [navegacaoLista],
+
   );
+
+  const categoriasAbertas = useMemo(
+
+    () => new Set(navegacaoLista?.categoriasAbertas ?? []),
+
+    [navegacaoLista],
+
+  );
+
+
+
+  const produtosPorCategoria = useMemo(
+
+    () => agruparProdutosPrecificacaoPorCategoria(produtos),
+
+    [produtos],
+
+  );
+
+
+
+  const secoesVisiveis = useMemo(
+
+    () => SECOES_CATEGORIA_PRECIFICACAO.filter((secao) => produtosPorCategoria[secao.chave].length > 0),
+
+    [produtosPorCategoria],
+
+  );
+
+  const alternarExpansaoProduto = useCallback((produtoId: string) => {
+    setProdutosExpandidos((atual) => {
+      const next = new Set(atual);
+      if (next.has(produtoId)) next.delete(produtoId);
+      else next.add(produtoId);
+      return next;
+    });
+  }, []);
+
+  const expandirProdutos = useCallback((produtoIds: string[]) => {
+    setProdutosExpandidos(new Set(produtoIds));
+  }, []);
+
+  useEffect(() => {
+    if (!navegacaoLista?.expandirProdutosDestacados) return;
+    if (!navegacaoLista.produtoIds.length) return;
+    expandirProdutos(navegacaoLista.produtoIds);
+  }, [
+    navegacaoLista?.sequencia,
+    navegacaoLista?.expandirProdutosDestacados,
+    navegacaoLista?.produtoIds,
+    expandirProdutos,
+  ]);
+
+  const sinalAberturaCategoria = navegacaoAssistente?.sequencia ?? navegacaoLista?.sequencia;
+
+
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-lg font-semibold">O que precisa de atenção agora?</h2>
 
-      <div className="relative max-w-md">
-        <Search
-          className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground"
-          size={18}
-        />
-        <Input
-          placeholder="Buscar produto para precificar..."
-          value={busca}
-          onChange={(e) => onBuscaChange(e.target.value)}
-          className="pl-10 bg-background"
-        />
-      </div>
+    <div className="space-y-6">
 
-      <p className="text-sm text-muted-foreground leading-relaxed">{mensagem}</p>
+      <SecaoCanaisVendaGlobal />
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {INDICADORES_RESUMO_PRECIFICACAO.map((indicador) => (
-          <CardIndicadorFiltro
-            key={indicador.filtro}
-            filtro={indicador.filtro}
-            rotulo={indicador.rotulo}
-            valor={valorIndicadorResumo(indicador.filtro, resumo)}
-            semantico={indicador.semantico}
-            ativo={filtro === indicador.filtro}
-            onSelecionar={onFiltroChange}
-          />
-        ))}
-      </div>
 
-      {produtos.length > 0 ? (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {listaProgressiva.itens.map((produto) => (
-              <CardProdutoPrecificacao
-                key={produto.id}
-                produto={produto}
-                saude={saudePorProduto.get(produto.id)}
-                selecionado={produtoSelecionadoId === produto.id}
-                onSelecionar={onSelecionarProduto}
-                onCriarFicha={onCriarFicha}
-              />
-            ))}
-          </div>
-          <ControleListaProdutosExpansivel
-            lista={listaProgressiva}
-            onExpandir={expandir}
-            onRecolher={recolher}
-          />
+
+      {tituloListagem && totalProdutosListaBase > 0 && secoesVisiveis.length > 0 && (
+
+        <div className="pt-1 space-y-1">
+
+          <p className="text-base font-semibold text-foreground">{tituloListagem}</p>
+
         </div>
-      ) : (
-        <div className="text-center py-8 text-muted-foreground space-y-3">
-          <Search size={32} className="mx-auto mb-2 opacity-50" />
-          <p>
-            {todosSemFicha
-              ? 'Crie as fichas técnicas para liberar a precificação.'
-              : 'Nenhum produto encontrado neste filtro.'}
-          </p>
-          {todosSemFicha ? (
-            <Button variant="outline" size="sm" onClick={onIrFichas}>
-              Ir para Ficha Técnica
-            </Button>
-          ) : resumo.cadastrados === 0 ? (
-            <Button variant="outline" size="sm" onClick={onIrProdutos}>
-              Cadastrar produtos
-            </Button>
-          ) : null}
-        </div>
+
       )}
+
+
+
+      {totalProdutosListaBase > 0 || resumo.cadastrados > 0 ? (
+
+        <section ref={secaoListaRef} className="scroll-mt-6 space-y-3">
+
+          <section className="space-y-2 pt-2">
+
+            <div className="space-y-1">
+
+              <h2 className="text-base font-semibold">Busca rápida</h2>
+
+              <p className="text-sm text-muted-foreground leading-relaxed">
+
+                Encontre qualquer produto para consultar ou definir seu preço de venda.
+
+              </p>
+
+            </div>
+
+            <div className="relative max-w-md">
+
+              <Search
+
+                className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground"
+
+                size={18}
+
+              />
+
+              <Input
+
+                placeholder="Buscar produto por nome..."
+
+                value={busca}
+
+                onChange={(e) => onBuscaChange(e.target.value)}
+
+                className="pl-10 bg-background"
+
+              />
+
+            </div>
+
+          </section>
+
+          <h2 className={CLASSE_TITULO_SECAO_PRECIFICACAO}>Lista de produtos</h2>
+
+
+
+          {secoesVisiveis.length > 0 ? (
+
+            <div className="space-y-3">
+
+              {secoesVisiveis.map((secao) => (
+                <SecaoCategoriaPrecificacao
+
+                  key={secao.chave}
+
+                  chave={secao.chave}
+
+                  abertaPorNavegacao={categoriasAbertas.has(secao.chave)}
+
+                  sinalAberturaNavegacao={sinalAberturaCategoria}
+
+                  revelarItemIds={navegacaoLista?.produtoIds}
+
+                  cabecalho={
+
+                    <CabecalhoSecaoCatalogo
+                      categoria={secao.chave}
+                      titulo={secao.titulo}
+                      contador={produtosPorCategoria[secao.chave].length}
+                      rotuloContador={secao.rotuloContador}
+                      className="border-b-0 flex-1"
+                    />
+
+                  }
+
+                  itens={produtosPorCategoria[secao.chave]}
+
+                  buscaAtiva={buscaAtiva}
+
+                  renderItem={(produto) => (
+                    <CardProdutoPrecificacao
+                      produto={produto}
+                      saude={saudePorProduto.get(produto.id)}
+                      selecionado={produtoSelecionadoId === produto.id}
+                      expandido={produtosExpandidos.has(produto.id)}
+                      onAlternarExpansao={(id) => alternarExpansaoProduto(id)}
+                      destaquePendencia={
+                        produtosDestacados.has(produto.id) || produtosDestaqueSaindo.has(produto.id)
+                      }
+                      destaquePendenciaSaindo={produtosDestaqueSaindo.has(produto.id)}
+                      flashSucesso={produtosFlashSucesso.has(produto.id)}
+                      temCanalConfigurado={canaisConfiguradosPorProduto?.get(produto.id) ?? false}
+                      onSelecionar={onSelecionarProduto}
+                      onCriarFicha={onCriarFicha}
+                      onAbrirPrecosCanal={onAbrirPrecosCanal}
+                    />
+                  )}
+
+                  getItemKey={(produto) => produto.id}
+
+                />
+
+              ))}
+
+            </div>
+
+          ) : buscaAtiva ? (
+
+            <EmptyState
+              variant="inline"
+              icon={Search}
+              titulo="Nenhum produto encontrado"
+              descricao="Tente outro termo ou limpe o campo de busca."
+              acao={{
+                label: 'Limpar busca',
+                onClick: onLimparBusca,
+              }}
+              className="rounded-lg border bg-muted/20"
+            />
+
+          ) : (
+
+            <EmptyState
+              variant="inline"
+              icon={Search}
+              titulo="Nenhum produto encontrado"
+              descricao="Não há produtos nesta lista no momento."
+              className="rounded-lg border bg-muted/20"
+            />
+
+          )}
+
+        </section>
+
+      ) : (
+
+        <div ref={secaoListaRef} className="scroll-mt-6">
+          <EmptyState
+            variant="inline"
+            icon={Search}
+            titulo={
+              todosSemFicha
+                ? 'Produtos sem ficha técnica'
+                : 'Nenhum produto cadastrado'
+            }
+            descricao={
+              todosSemFicha
+                ? 'Crie as fichas técnicas para liberar a precificação.'
+                : 'Cadastre produtos para começar a precificar.'
+            }
+            acao={{
+              label: todosSemFicha ? 'Ir para Ficha Técnica' : 'Cadastrar produtos',
+              onClick: todosSemFicha ? onIrFichas : onIrProdutos,
+            }}
+          />
+        </div>
+
+      )}
+
     </div>
+
   );
+
 }
+

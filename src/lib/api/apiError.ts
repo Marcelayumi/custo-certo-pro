@@ -9,6 +9,18 @@ export interface ApiErrorBody {
   path?: string;
 }
 
+const MENSAGEM_ERRO_GENERICA =
+  'Não foi possível carregar esta configuração no momento. Tente novamente.';
+
+function isMensagemTecnica(message: string): boolean {
+  return (
+    message.includes('is not a function') ||
+    message.includes('is not defined') ||
+    message.includes('Cannot read propert') ||
+    message.includes('Unexpected token')
+  );
+}
+
 /** Mensagem amigável para exibir na UI. */
 export function getApiErrorMessage(error: unknown): string {
   if (error instanceof ApiHttpError) {
@@ -31,12 +43,20 @@ export function getApiErrorMessage(error: unknown): string {
       }
       return 'Sessão expirada ou não autorizada. Faça login novamente.';
     }
+    if (isMensagemTecnica(error.message)) {
+      console.error('[API] Erro técnico suprimido na UI:', error);
+      return MENSAGEM_ERRO_GENERICA;
+    }
     return error.message;
   }
   if (error instanceof Error) {
+    if (isMensagemTecnica(error.message)) {
+      console.error('[API] Erro técnico suprimido na UI:', error);
+      return MENSAGEM_ERRO_GENERICA;
+    }
     return error.message;
   }
-  return 'Erro inesperado ao comunicar com a API.';
+  return MENSAGEM_ERRO_GENERICA;
 }
 
 /** Mensagem quando o backend bloqueia exclusão por ficha técnica vinculada (409). */

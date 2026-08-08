@@ -13,6 +13,7 @@ public class ConfiguracaoNegocioMapper {
                 entity.getNegocioId(),
                 entity.getNegocio() != null ? entity.getNegocio().getNome() : null,
                 entity.getSalarioProducao(),
+                entity.getProLabore() != null ? entity.getProLabore() : java.math.BigDecimal.ZERO,
                 entity.getDiasProducaoMes(),
                 entity.getHorasProducaoDia(),
                 entity.getCustoHoraTrabalho(),
@@ -30,6 +31,7 @@ public class ConfiguracaoNegocioMapper {
 
     public void applyUpdate(ConfiguracaoNegocioEntity entity, ConfiguracaoNegocioUpdateRequest request) {
         entity.setSalarioProducao(request.salarioProducao());
+        entity.setProLabore(request.proLabore());
         entity.setDiasProducaoMes(request.diasProducaoMes());
         entity.setHorasProducaoDia(request.horasProducaoDia());
         entity.setTipoLocal(request.tipoLocal());

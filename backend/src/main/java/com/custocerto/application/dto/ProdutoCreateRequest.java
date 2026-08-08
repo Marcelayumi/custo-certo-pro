@@ -36,6 +36,8 @@ public record ProdutoCreateRequest(
         @Min(0)
         Integer tempoProducaoMinutos,
 
-        CategoriaProduto categoria
+        CategoriaProduto categoria,
+
+        Boolean incluirCustoFixoPrecificacao
 ) {
 }

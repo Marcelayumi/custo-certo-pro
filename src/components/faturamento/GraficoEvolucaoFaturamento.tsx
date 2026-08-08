@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Trophy, TrendingDown, BarChart3, Calendar } from 'lucide-react';
+import { Trophy, TrendingDown, BarChart3, Calendar, Target } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { TooltipEvolucaoFaturamento } from '@/components/faturamento/TooltipEvolucaoFaturamento';
@@ -36,8 +36,13 @@ const badgeSemantico: Record<SemanticoEvolucao, string> = {
 
 type GraficoEvolucaoFaturamentoProps = {
   faturamentos: FaturamentoDiaInput[];
-  mediaDiaria: number;
-  /** Callback para painel futuro de detalhes do dia (PIX, cartões, etc.). */
+  mesReferencia: Date;
+  /** Média = faturamento ÷ dias úteis decorridos. */
+  mediaPorDiaUtil: number;
+  /** Média = faturamento ÷ dias com lançamento. */
+  mediaPorDiaLancado: number;
+  /** Meta diária de referência (meta mensal ÷ dias de funcionamento). */
+  metaDiariaEsperada?: number;
   onDiaSelecionado?: (detalhe: DetalheDiaFaturamento) => void;
 };
 
@@ -46,7 +51,10 @@ type GraficoEvolucaoFaturamentoProps = {
  */
 export function GraficoEvolucaoFaturamento({
   faturamentos,
-  mediaDiaria,
+  mesReferencia,
+  mediaPorDiaUtil,
+  mediaPorDiaLancado,
+  metaDiariaEsperada = 0,
   onDiaSelecionado,
 }: GraficoEvolucaoFaturamentoProps) {
   const [, setDiaSelecionado] = useState<string | null>(null);
@@ -56,14 +64,19 @@ export function GraficoEvolucaoFaturamento({
     [faturamentos],
   );
 
+  // Comparação visual das barras usa a meta diária esperada quando houver;
+  // senão, a média por dias lançados (mais justa para o dia a dia).
+  const referenciaComparacao =
+    metaDiariaEsperada > 0 ? metaDiariaEsperada : mediaPorDiaLancado;
+
   const pontos = useMemo(
-    () => montarEvolucaoFaturamento(faturamentos, mediaDiaria),
-    [faturamentos, mediaDiaria],
+    () => montarEvolucaoFaturamento(faturamentos, referenciaComparacao, mesReferencia),
+    [faturamentos, referenciaComparacao, mesReferencia],
   );
 
   const resumo = useMemo(
-    () => calcularResumoEvolucao(pontos, mediaDiaria),
-    [pontos, mediaDiaria],
+    () => calcularResumoEvolucao(pontos, mediaPorDiaLancado),
+    [pontos, mediaPorDiaLancado],
   );
 
   const fraseInsight = useMemo(() => gerarFraseInsightEvolucao(pontos), [pontos]);
@@ -78,7 +91,7 @@ export function GraficoEvolucaoFaturamento({
     [faturamentosPorData, onDiaSelecionado],
   );
 
-  if (pontos.length === 0) return null;
+  if (faturamentos.length === 0) return null;
 
   return (
     <Card>
@@ -86,6 +99,9 @@ export function GraficoEvolucaoFaturamento({
         <CardTitle className="text-lg">Evolução do faturamento</CardTitle>
         <CardDescription>
           Acompanhe como as vendas evoluíram durante o mês.
+          {metaDiariaEsperada > 0
+            ? ' A linha em destaque é a meta diária de referência.'
+            : ''}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -93,7 +109,14 @@ export function GraficoEvolucaoFaturamento({
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={pontos} margin={{ top: 16, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-              <XAxis dataKey="rotuloEixo" stroke="hsl(var(--muted-foreground))" fontSize={12} />
+              <XAxis
+                dataKey="rotuloEixo"
+                stroke="hsl(var(--muted-foreground))"
+                fontSize={10}
+                interval={0}
+                tick={{ fontSize: 10 }}
+                minTickGap={2}
+              />
               <YAxis
                 stroke="hsl(var(--muted-foreground))"
                 fontSize={12}
@@ -101,24 +124,41 @@ export function GraficoEvolucaoFaturamento({
                 width={70}
               />
               <Tooltip content={<TooltipEvolucaoFaturamento />} cursor={{ fill: 'hsl(var(--muted) / 0.2)' }} />
-              {mediaDiaria > 0 && (
+              {mediaPorDiaLancado > 0 && (
                 <ReferenceLine
-                  y={mediaDiaria}
+                  y={mediaPorDiaLancado}
                   stroke={coresEvolucaoFaturamento.linhaMedia}
                   strokeWidth={1}
-                  strokeDasharray="4 4"
+                  strokeDasharray="2 6"
+                  ifOverflow="extendDomain"
                   label={{
-                    value: 'Média diária',
-                    position: 'insideTopRight',
-                    fontSize: 10,
+                    value: 'Média',
+                    position: 'insideTopLeft',
+                    fontSize: 9,
                     fill: coresEvolucaoFaturamento.linhaMedia,
+                  }}
+                />
+              )}
+              {metaDiariaEsperada > 0 && (
+                <ReferenceLine
+                  y={metaDiariaEsperada}
+                  stroke={coresEvolucaoFaturamento.linhaMetaDiaria}
+                  strokeWidth={2.5}
+                  strokeDasharray="8 4"
+                  ifOverflow="extendDomain"
+                  label={{
+                    value: 'Meta diária',
+                    position: 'insideTopRight',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    fill: coresEvolucaoFaturamento.linhaMetaDiaria,
                   }}
                 />
               )}
               <Bar
                 dataKey="faturamento"
                 radius={[4, 4, 0, 0]}
-                maxBarSize={52}
+                maxBarSize={28}
                 onClick={(data) => handleSelecionarDia(data as PontoEvolucaoFaturamento)}
               >
                 {pontos.map((ponto) => (
@@ -150,20 +190,28 @@ export function GraficoEvolucaoFaturamento({
             <div>
               <p className="text-xs text-muted-foreground flex items-center gap-1.5">
                 <BarChart3 size={14} className="shrink-0" />
-                Média diária
+                Média (dias registrados)
               </p>
-              <p className="text-lg font-bold text-foreground">{formatarMoeda(resumo.mediaDiaria)}</p>
+              <p className="text-lg font-bold text-foreground">{formatarMoeda(mediaPorDiaLancado)}</p>
+              <p className="text-xs text-muted-foreground">Faturamento ÷ dias registrados</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground flex items-center gap-1.5">
                 <Calendar size={14} className="shrink-0" />
-                Dias acima da média
+                Média (dias úteis)
               </p>
-              <p className="text-lg font-bold text-foreground">
-                {resumo.diasAcimaMedia} de {resumo.totalDias} dias
-              </p>
+              <p className="text-lg font-bold text-foreground">{formatarMoeda(mediaPorDiaUtil)}</p>
+              <p className="text-xs text-muted-foreground">Faturamento ÷ dias úteis decorridos</p>
             </div>
           </div>
+        )}
+
+        {metaDiariaEsperada > 0 && (
+          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+            <Target size={12} className="shrink-0" />
+            Meta diária de referência: {formatarMoeda(metaDiariaEsperada)} (meta mensal ÷ dias de
+            funcionamento)
+          </p>
         )}
 
         {fraseInsight && (

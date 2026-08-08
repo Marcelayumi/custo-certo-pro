@@ -160,6 +160,9 @@ export type FichaFormEmbalagem = {
 
   ingrediente_id: string;
 
+  /** Quantidade utilizada na ficha (não assumir 1 ao carregar do GET). */
+  quantidade: number;
+
 };
 
 
@@ -184,7 +187,7 @@ export function formularioParaFichaUpsertApi(input: {
 
   composicao: FichaFormComposicao[];
 
-  embalagens: Array<{ ingrediente_id: string }>;
+  embalagens: Array<{ ingrediente_id: string; quantidade: number }>;
 
 }): FichaTecnicaUpsertApi {
 
@@ -228,7 +231,8 @@ export function formularioParaFichaUpsertApi(input: {
 
   for (const emb of input.embalagens) {
 
-    if (!emb.ingrediente_id) continue;
+    const qtd = Number(emb.quantidade);
+    if (!emb.ingrediente_id || !(qtd > 0)) continue;
 
     itens.push({
 
@@ -236,7 +240,7 @@ export function formularioParaFichaUpsertApi(input: {
 
       insumoId: emb.ingrediente_id,
 
-      quantidade: 1,
+      quantidade: qtd,
 
     });
 
@@ -275,6 +279,8 @@ export function fichaDetailParaFormulario(detail: FichaTecnicaDetailApi): {
         tempId: gerarId(),
 
         ingrediente_id: row.insumoId ?? '',
+
+        quantidade: n(row.quantidade),
 
       });
 

@@ -23,6 +23,7 @@ public record ProdutoResponse(
         int tempoProducaoMinutos,
         CategoriaProduto categoria,
         boolean ativo,
+        boolean incluirCustoFixoPrecificacao,
         Long version,
         OffsetDateTime criadoEm,
         OffsetDateTime atualizadoEm

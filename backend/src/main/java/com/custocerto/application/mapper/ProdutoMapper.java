@@ -41,6 +41,7 @@ public class ProdutoMapper {
         e.setTempoProducaoMinutos(tempoProducaoMinutos);
         e.setCategoria(request.categoria());
         e.setAtivo(true);
+        e.setIncluirCustoFixoPrecificacao(Boolean.TRUE.equals(request.incluirCustoFixoPrecificacao()));
         e.setExcluidoEm(null);
         e.setCriadoEm(agora);
         e.setAtualizadoEm(agora);
@@ -64,6 +65,7 @@ public class ProdutoMapper {
         entity.setTempoProducaoMinutos(request.tempoProducaoMinutos());
         entity.setCategoria(request.categoria());
         entity.setAtivo(request.ativo());
+        entity.setIncluirCustoFixoPrecificacao(Boolean.TRUE.equals(request.incluirCustoFixoPrecificacao()));
     }
 
     public ProdutoResponse toResponse(ProdutoEntity entity) {
@@ -79,6 +81,7 @@ public class ProdutoMapper {
                 entity.getTempoProducaoMinutos(),
                 entity.getCategoria(),
                 entity.isAtivo(),
+                entity.isIncluirCustoFixoPrecificacao(),
                 entity.getVersion(),
                 entity.getCriadoEm(),
                 entity.getAtualizadoEm()

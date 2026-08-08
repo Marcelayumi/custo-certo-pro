@@ -19,9 +19,14 @@ import { insumosApiQueryKey } from '@/lib/insumos/queryKeys';
 import { technicalSheetsApiQueryKey } from '@/lib/fichas/queryKeys';
 import { useTenantId } from '@/lib/auth/tenantScope';
 import {
+  capturarSnapshotAntesMutacao,
+  registrarImpactoInsumoAtualizado,
+} from '@/lib/precificacao/registrarImpactoMutacao';
+import {
   createInsumo,
   deleteInsumo,
   fetchInsumos,
+  fetchProdutosDependentesDoInsumo,
   updateInsumo,
 } from '@/services/api/insumoService';
 import type { UnidadeBase } from '@/types';
@@ -100,7 +105,31 @@ export function useInsumos() {
       );
       return insumoApiParaLegado(updated);
     },
-    onSuccess: () => {
+    onMutate: async (input) => {
+      if (!tenantId) return undefined;
+      const anterior = insumos.find((item) => item.id === input.id);
+      if (!anterior) return undefined;
+      return {
+        anterior,
+        snapshotsAntes: capturarSnapshotAntesMutacao(queryClient, tenantId),
+      };
+    },
+    onSuccess: async (updated, _input, context) => {
+      if (tenantId && context?.anterior) {
+        let produtoIdsDiretos: string[] = [];
+        try {
+          produtoIdsDiretos = await fetchProdutosDependentesDoInsumo(updated.id);
+        } catch (err) {
+          logApiError('insumos-dependentes', err);
+        }
+        registrarImpactoInsumoAtualizado(
+          tenantId,
+          context.anterior,
+          updated,
+          context.snapshotsAntes,
+          produtoIdsDiretos,
+        );
+      }
       if (tenantId) {
         queryClient.invalidateQueries({ queryKey: insumosApiQueryKey(tenantId) });
         queryClient.invalidateQueries({ queryKey: technicalSheetsApiQueryKey(tenantId) });

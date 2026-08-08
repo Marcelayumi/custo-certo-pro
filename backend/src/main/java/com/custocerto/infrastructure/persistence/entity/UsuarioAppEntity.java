@@ -33,6 +33,10 @@ public class UsuarioAppEntity {
     @Column(name = "negocio_id", nullable = false)
     private UUID negocioId;
 
+    /** Data URL da foto (image/*;base64,...). Null = sem foto. */
+    @Column(name = "foto_perfil", columnDefinition = "TEXT")
+    private String fotoPerfil;
+
     @Column(nullable = false)
     private boolean ativo = true;
 

@@ -36,7 +36,7 @@ export default function RecuperarSenha() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <ChefHat className="text-primary" size={24} />
-            <CardTitle>Recuperar senha</CardTitle>
+            <CardTitle className="text-xl">Recuperar senha</CardTitle>
           </div>
           <CardDescription>Informe seu e-mail e enviaremos um link de redefinição.</CardDescription>
         </CardHeader>

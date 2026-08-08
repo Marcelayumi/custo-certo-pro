@@ -39,6 +39,10 @@ public class ConfiguracaoNegocioEntity {
     @Column(name = "salario_producao", nullable = false, precision = 14, scale = 4)
     private BigDecimal salarioProducao = BigDecimal.ZERO;
 
+    /** Retirada mensal dos proprietários — não entra no custo/hora de produção. */
+    @Column(name = "pro_labore", nullable = false, precision = 14, scale = 4)
+    private BigDecimal proLabore = BigDecimal.ZERO;
+
     @Column(name = "dias_producao_mes", nullable = false)
     private short diasProducaoMes = 22;
 

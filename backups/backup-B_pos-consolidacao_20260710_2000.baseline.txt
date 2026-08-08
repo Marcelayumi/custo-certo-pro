@@ -1,0 +1,57 @@
+Backup B — ponto oficial de restauração (ambiente consolidado)
+================================================================
+Gerado em: 2026-07-10 20:00 (local)
+Arquivo: backup-B_pos-consolidacao_20260710_2000.dump
+Tamanho: 111108 bytes
+Validação: pg_restore -l → exit code 0
+Status: BACKUP OFICIAL DO PROJETO (pós-consolidação)
+
+Referência para:
+- continuação do desenvolvimento
+- hardening de segurança
+- padronização do Docker (Etapa 5)
+- testes finais
+- preparação para lançamento
+
+Metadados
+---------
+Container: custocerto-postgres
+Porta: 55432
+Volume: c7693917830a0b91b68820e20e2b1ca155f456885ac4b0fae0bcd2e40e040c20
+Git: 567d25b
+Branch: recovery/restaurar-lapidacoes
+Flyway: v18 — canais venda precificacao
+
+Backup anterior (pré-consolidação)
+----------------------------------
+Arquivo: backup-A_pre-consolidacao_20260710_1923.dump
+Uso: restaurar estado ANTES da consolidação
+
+Tenants
+-------
+Tenant oficial: c154e509-0446-4f4b-b7d0-58aea1e03378 (marcelayumi@gmail.com)
+Tenant MVP (congelado): 609b7eec-cffd-4e00-b814-166ccf6ead53
+Conta de teste isolada: probe@test.dev → d6e55338-d49a-47fc-b343-6d300967e1cb (limpeza futura)
+
+CONTAGENS FINAIS — TENANT OFICIAL
+==================================
+produto: 14
+insumo: 25
+ficha_tecnica: 4
+ficha_tecnica_item: 16
+taxa_venda: 2
+custo_fixo: 4
+
+CONTAGENS FINAIS — TENANT MVP (inalterado)
+==========================================
+produto: 14
+insumo: 18
+ficha_tecnica: 3
+taxa_venda: 2
+migracao_id_map: 44
+
+Consolidação aplicada
+---------------------
+Script: scripts/one-shot/consolidacao-tenant-marcela-2026.sql
+Log: logs/consolidacao-tenant-20260710-1938.log
+Registros inseridos: 19 (4 insumos + 2 produtos + 2 taxas + 2 fichas + 9 itens)

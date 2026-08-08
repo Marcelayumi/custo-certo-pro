@@ -1,0 +1,40 @@
+---
+description: Assistente Inteligente — padrão único Pendências / Recomendações / Conquistas
+globs: src/**/assistente*/**/*.{ts,tsx},src/lib/dashboard/**/*.{ts,tsx},src/pages/Dashboard.tsx,src/components/dashboard/**/*.{ts,tsx},src/lib/fichas/assistente*.ts,src/lib/produtos/assistente*.ts,src/lib/importacao/assistente/**/*,src/components/produtos/Assistente*.tsx,src/components/produtos/ModalPendencias*.tsx
+alwaysApply: false
+---
+
+# Assistente Inteligente — padrão único
+
+## Estrutura oficial (todos os módulos)
+
+1. **Resumo** — contagens (`N pendências · M recomendações · K conquistas`; omite zeros)
+2. **Pendências** — obrigatórias / incompletas (crítico quando já for)
+3. **Recomendações** — qualidade / orientação (sempre atenção)
+4. **Conquistas** — o que já está 100% correto no módulo (positivo, discreto)
+
+Ordem de exibição **sempre**: Pendências → Recomendações → Conquistas.  
+Grupos vazios **não** são exibidos.
+
+## Conquistas
+
+- Geradas pelo **estado** (nunca textos fixos genéricos).
+- Só aparecem se a condição for **100%** verdadeira.
+- Máximo **4** (`MAX_CONQUISTAS_ASSISTENTE` + `priorizarConquistasAssistente`).
+- Específicas do **módulo proprietário**.
+- Tom discreto: sem "Parabéns!" ou frases infantis.
+
+## Mensagens que ensinam
+
+Pendências e recomendações devem responder:
+
+- o que aconteceu;
+- por que isso importa;
+- como resolver (CTA autoexplicativo).
+
+Anti-padrão: CTA genérico ("Revisar", "Corrigir") sem contexto.
+
+## Extensão futura
+
+Novas conquistas = novo `id` + condição no construtor do módulo + `prioridade`.  
+Modelo: `ConquistaAssistenteCatalogo` em `assistenteCatalogo.ts`.

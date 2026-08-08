@@ -46,3 +46,11 @@ export function replaceProductTaxasVenda(
 ): Promise<ProductTaxasVendaApi> {
   return apiPut<ProductTaxasVendaApi>(`${BASE}/${produtoId}/taxas-venda`, body);
 }
+
+/** GET /api/v1/produtos/{id}/produtos-dependentes — fichas que usam este preparo */
+export function fetchProdutosDependentesDePreparo(
+  preparoProdutoId: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  return apiGet<string[]>(`${BASE}/${preparoProdutoId}/produtos-dependentes`, { signal });
+}

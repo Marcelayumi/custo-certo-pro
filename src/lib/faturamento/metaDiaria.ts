@@ -102,7 +102,7 @@ export function calcularMetaDiaria(input: EntradaMetaDiaria): ResultadoMetaDiari
       valorPrincipal: null,
       descricao:
         'Configure uma meta mensal para acompanhar quanto precisa faturar por dia.',
-      semantico: 'attention',
+      semantico: 'neutral',
       ...baseParcial,
       metaAtingida: false,
       ultrapassouMeta: false,
@@ -116,7 +116,7 @@ export function calcularMetaDiaria(input: EntradaMetaDiaria): ResultadoMetaDiari
       titulo: 'Meta de Hoje',
       valorPrincipal: null,
       descricao: 'Configure seus dias trabalhados para calcular a meta diária.',
-      semantico: 'attention',
+      semantico: 'neutral',
       ...baseParcial,
       metaAtingida: false,
       ultrapassouMeta: false,
@@ -159,7 +159,7 @@ export function calcularMetaDiaria(input: EntradaMetaDiaria): ResultadoMetaDiari
       valorPrincipal: null,
       descricao: 'Por dia trabalhado para atingir a meta.',
       mensagem: 'O período foi encerrado antes de atingir a meta.',
-      semantico: 'attention',
+      semantico: 'critical',
       ...baseParcial,
       metaDiariaNecessaria: 0,
     };

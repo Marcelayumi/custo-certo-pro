@@ -1,5 +1,6 @@
 package com.custocerto.application.dto;
 
+import com.custocerto.domain.model.CategoriaDespesaVariavel;
 import com.custocerto.domain.model.FormaPagamento;
 
 import java.math.BigDecimal;
@@ -13,6 +14,7 @@ public record DespesaVariavelResponse(
         BigDecimal valor,
         FormaPagamento formaPagamento,
         LocalDate dataCompetencia,
+        CategoriaDespesaVariavel categoria,
         LocalDate mesReferencia,
         Long version,
         OffsetDateTime criadoEm,

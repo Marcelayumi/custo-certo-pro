@@ -1,6 +1,7 @@
 import type { ProdutoListItem } from '@/lib/api/productMappers';
 import type { DashboardApiResponse, DashboardProdutoResumo } from '@/types/dashboard';
 import type { FichaTecnica } from '@/types';
+import { calcularCustosUnitariosComerciais } from '@/lib/precificacao/custoUnitarioComercial';
 import {
   MARGEM_MINIMA_SAUDAVEL,
   type DashboardHealthView,
@@ -100,9 +101,9 @@ export class ProductHealthService {
         motivosWarning,
         motivosCritical: [],
         labelStatus: !temFichaTecnica
-          ? 'Ficha técnica do insumo produzido pendente'
+          ? 'Ficha técnica da base para produção pendente'
           : custoDisponivel
-            ? 'Insumo produzido pronto'
+            ? 'Base para produção pronta'
             : 'Custo ainda não calculado',
       };
     }
@@ -228,14 +229,26 @@ export class ProductHealthService {
 
   resolverCustoProducao(
     produto: ProdutoListItem,
-    fichas: Array<Pick<FichaTecnica, 'produto_id' | 'custo_total'>>,
+    fichas: Array<Pick<FichaTecnica, 'produto_id' | 'custo_total' | 'custo_embalagem'>>,
+    custoMinutoTrabalho = 0,
   ): number {
     if (produto.tipo === 'revenda') return Number(produto.custo_compra || 0);
-    const ficha =
-      produto.fichas_tecnicas?.[0] ?? fichas.find((f) => f.produto_id === produto.id);
+    const fichaEmbed = produto.fichas_tecnicas?.[0];
+    const fichaLista = fichas.find((f) => f.produto_id === produto.id);
+    const ficha = fichaEmbed ?? fichaLista;
     if (!ficha) return 0;
-    const rendimento = produto.rendimento || 1;
-    return Number(ficha.custo_total) / rendimento;
+
+    return calcularCustosUnitariosComerciais({
+      produto,
+      ficha: {
+        custo_total: ficha.custo_total,
+        custo_embalagem: 'custo_embalagem' in ficha ? ficha.custo_embalagem : undefined,
+        custoUnitarioProducao:
+          'custoUnitarioProducao' in ficha ? ficha.custoUnitarioProducao : undefined,
+        tempo_producao: produto.tempo_producao,
+      },
+      custoMinutoTrabalho,
+    }).custoDiretoTotal;
   }
 
   temFichaTecnica(
@@ -252,12 +265,13 @@ export class ProductHealthService {
   /** Avalia catálogo completo (fallback local e base para enriquecimento). */
   avaliarCatalogo(
     produtos: ProdutoListItem[],
-    fichas: Array<Pick<FichaTecnica, 'produto_id' | 'custo_total'>>,
+    fichas: Array<Pick<FichaTecnica, 'produto_id' | 'custo_total' | 'custo_embalagem'>>,
+    custoMinutoTrabalho = 0,
   ): ProductHealthReport {
     const itens = produtos
       .map((produto) => {
         const taxas = this.extrairTaxas(produto);
-        const custoProducao = this.resolverCustoProducao(produto, fichas);
+        const custoProducao = this.resolverCustoProducao(produto, fichas, custoMinutoTrabalho);
         const temFicha = this.temFichaTecnica(produto, fichas);
 
         // Produtos produzidos sem custo resolvível ficam fora da análise financeira (como no backend).

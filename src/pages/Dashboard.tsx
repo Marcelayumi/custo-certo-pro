@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { logApi } from '@/lib/api/config';
 import { recordDashboardFichaSavedRefetch } from '@/lib/legacy/stabilizationMetrics';
 import { FICHA_SAVED_EVENT, CONFIG_NEGOCIO_SAVED_EVENT, type FichaSavedEventDetail } from '@/lib/events/catalogEvents';
@@ -11,33 +11,41 @@ import {
   SUBTITULO_PROJECAO_MENSAL,
   exibirAvisoProjecaoPreliminar,
 } from '@/lib/faturamento/projecaoFaturamentoUi';
-import { DollarSign, TrendingUp, AlertTriangle, TrendingDown, Info, Pencil, BarChart3, ChevronDown, ChevronUp, ArrowRight, Target } from 'lucide-react';
+import { DollarSign, TrendingUp, AlertTriangle, TrendingDown, BarChart3, ArrowRight, Target, Package } from 'lucide-react';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
 import { useInsumos } from '@/hooks/useInsumos';
 import { useProductHealth } from '@/hooks/useProductHealth';
 import type { ProductHealth } from '@/lib/productHealth';
+import { produtoEhProduzido } from '@/lib/productHealth';
 import { useRelatorioTodosMeses } from '@/hooks/useRelatorioTodosMeses';
-import type { RelatorioMensalItem } from '@/types/relatorio';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DashboardBoasVindas } from '@/components/dashboard/DashboardBoasVindas';
 import { ModalComecePorAqui } from '@/components/dashboard/ModalComecePorAqui';
+import { AssistenteInteligenteDashboard } from '@/components/dashboard/AssistenteInteligenteDashboard';
 import {
   calcularPassosOnboarding,
   dashboardVazio,
   onboardingPendente,
   type OnboardingDashboardInput,
 } from '@/lib/dashboard/onboardingDashboard';
+import {
+  construirAssistenteDashboard,
+  type PendenciaAssistenteDashboardId,
+} from '@/lib/dashboard/assistenteDashboard';
+import { avaliarRecomendacaoMediaUnidades } from '@/lib/dashboard/recomendacaoMediaUnidades';
+import { solicitarNavegacaoContextual } from '@/lib/navigation/navegacaoContextual';
 import { formatarMoeda, formatarNomeExibicao, formatarPorcentagem } from '@/lib/formatters';
+import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { BannerErro } from '@/components/ui/BannerErro';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 
 function num(v: string | number | undefined | null): number {
   if (v === null || v === undefined) return 0;
@@ -54,11 +62,15 @@ function formatarAvisoDashboard(aviso: string): string {
 }
 
 /**
- * Avisos "críticos" indicam dados faltantes que distorcem números reais exibidos no dashboard
- * (produtos ignorados no cálculo / margem não calculada). Recebem a cor de risco, não de atenção.
+ * Avisos críticos restantes (exceto ficha técnica, que tem card próprio com CTA).
  */
 function avisoEhCritico(aviso: string): boolean {
-  return /ignorad|não puderam ter a margem|nao puderam ter a margem/i.test(aviso);
+  if (avisoSobreFichaTecnica(aviso)) return false;
+  return /não puderam ter a margem|nao puderam ter a margem|revenda.*custo|custo de compra/i.test(aviso);
+}
+
+function avisoSobreFichaTecnica(aviso: string): boolean {
+  return /ficha técnica/i.test(aviso) && /ignorad/i.test(aviso);
 }
 
 /** Margem com uma casa; usa 2 casas quando o valor é pequeno mas diferente de zero, evitando "0,0%" enganoso. */
@@ -94,97 +106,6 @@ function healthParaAnalisado(h: ProductHealth): ProdutoAnalisado {
 }
 
 type DialogType = 'produtos' | 'risco' | null;
-
-function DetalheRelatorioMensal({ r }: { r: RelatorioMensalItem }) {
-  return (
-    <>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <div className="p-4 bg-success/10 rounded-lg">
-          <p className="text-xs text-muted-foreground">Faturamento Total</p>
-          <p className="text-xl font-bold text-success">{formatarMoeda(r.faturamento)}</p>
-        </div>
-        <div className="p-4 bg-warning/10 rounded-lg">
-          <p className="text-xs text-muted-foreground">Custos Fixos Totais</p>
-          <p className="text-xl font-bold text-warning">{formatarMoeda(r.custosFixos)}</p>
-        </div>
-        <div className="p-4 bg-warning/10 rounded-lg">
-          <p className="text-xs text-muted-foreground">Custos Variáveis Totais</p>
-          <p className="text-xl font-bold text-warning">{formatarMoeda(r.custosVariaveis)}</p>
-        </div>
-        <div className={`p-4 rounded-lg ${r.resultado >= 0 ? 'bg-success/10' : 'bg-destructive/10'}`}>
-          <p className="text-xs text-muted-foreground">{r.resultado >= 0 ? 'Lucro do Período' : 'Prejuízo do Período'}</p>
-          <p className={`text-xl font-bold ${r.resultado >= 0 ? 'text-success' : 'text-destructive'}`}>
-            {formatarMoeda(r.resultado)}
-          </p>
-        </div>
-      </div>
-      <div className="border-t pt-4 mb-4">
-        <p className="text-sm font-medium mb-2">💳 Custos Variáveis por Forma de Pagamento</p>
-        <p className="text-xs text-muted-foreground mb-3">
-          Custos variáveis do mês, agrupados por forma de pagamento.
-        </p>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <div className="p-3 bg-muted/50 rounded-lg">
-            <p className="text-xs text-muted-foreground">Crédito</p>
-            <p className="font-semibold">{formatarMoeda(r.porPagamento.credito)}</p>
-          </div>
-          <div className="p-3 bg-muted/50 rounded-lg">
-            <p className="text-xs text-muted-foreground">Débito</p>
-            <p className="font-semibold">{formatarMoeda(r.porPagamento.debito)}</p>
-          </div>
-          <div className="p-3 bg-muted/50 rounded-lg">
-            <p className="text-xs text-muted-foreground">PIX</p>
-            <p className="font-semibold">{formatarMoeda(r.porPagamento.pix)}</p>
-          </div>
-          <div className="p-3 bg-muted/50 rounded-lg">
-            <p className="text-xs text-muted-foreground">Dinheiro</p>
-            <p className="font-semibold">{formatarMoeda(r.porPagamento.dinheiro)}</p>
-          </div>
-        </div>
-        <div className="mt-3 p-3 bg-muted/30 rounded-lg">
-          <div className="flex justify-between items-center">
-            <p className="text-xs text-muted-foreground font-medium">Total Custos Variáveis do mês</p>
-            <p className="font-bold">{formatarMoeda(r.custosVariaveis)}</p>
-          </div>
-        </div>
-      </div>
-      {(r.totalCredito > 0 || r.totalDebito > 0 || r.totalPix > 0 || r.totalDinheiro > 0) && (
-        <div className="border-t pt-4">
-          <p className="text-sm font-medium mb-3">🧾 Faturamento por forma de pagamento</p>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {r.totalCredito > 0 && (
-              <div className="p-3 bg-muted/50 rounded-lg">
-                <p className="text-xs text-muted-foreground">Crédito</p>
-                <p className="font-semibold">{formatarMoeda(r.totalCredito)}</p>
-              </div>
-            )}
-            {r.totalDebito > 0 && (
-              <div className="p-3 bg-muted/50 rounded-lg">
-                <p className="text-xs text-muted-foreground">Débito</p>
-                <p className="font-semibold">{formatarMoeda(r.totalDebito)}</p>
-              </div>
-            )}
-            {r.totalPix > 0 && (
-              <div className="p-3 bg-muted/50 rounded-lg">
-                <p className="text-xs text-muted-foreground">PIX</p>
-                <p className="font-semibold">{formatarMoeda(r.totalPix)}</p>
-              </div>
-            )}
-            {r.totalDinheiro > 0 && (
-              <div className="p-3 bg-muted/50 rounded-lg">
-                <p className="text-xs text-muted-foreground">Dinheiro</p>
-                <p className="font-semibold">{formatarMoeda(r.totalDinheiro)}</p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      <p className="text-xs text-muted-foreground mt-4">
-        💡 Valores referentes apenas a este mês/ano. Custos fixos usam o total ativo atual.
-      </p>
-    </>
-  );
-}
 
 function classeCardMetaDeHoje(resultado: ResultadoMetaDiaria | null | undefined): string {
   if (!resultado) return 'bg-neutral-surface border-neutral-surface-foreground/30';
@@ -263,12 +184,10 @@ export default function Dashboard() {
     };
   }, [refetch, refetchProducts, refetchFichas]);
 
-  const { relatorioPorMes, isLoading: loadingRelatorio } = useRelatorioTodosMeses();
+  const { relatorioPorMes } = useRelatorioTodosMeses();
   
   const [dialogAberto, setDialogAberto] = useState<DialogType>(null);
-  const [relatoriosAberto, setRelatoriosAberto] = useState(false);
   const [modalOnboardingAberto, setModalOnboardingAberto] = useState(false);
-
   const onboardingInput = useMemo<OnboardingDashboardInput>(
     () => ({
       totalIngredientes: insumos.length,
@@ -286,6 +205,8 @@ export default function Dashboard() {
 
   const exibirOnboarding = onboardingPendente(onboardingInput);
   const exibirBoasVindas = dashboardVazio(onboardingInput);
+  const abrirCadastroManual = useCallback(() => navigate('/ingredientes'), [navigate]);
+  const abrirCentralImportacao = useCallback(() => navigate('/importacao'), [navigate]);
 
   useEffect(() => {
     if (!loadingCatalog && !loadingInsumos && exibirOnboarding) {
@@ -315,6 +236,14 @@ export default function Dashboard() {
 
   const maisLucrativoDisplay = productHealthDashboard.maisLucrativo;
 
+  const produtosSemFicha = useMemo(
+    () =>
+      productHealthReport.itens.filter(
+        (i) => produtoEhProduzido(i.tipo) && !i.temFichaTecnica,
+      ).length,
+    [productHealthReport.itens],
+  );
+
   const menosLucrativoDisplay = useMemo(() => {
     const critical = productHealthDashboard.produtosEmRisco[0];
     if (critical) {
@@ -323,7 +252,7 @@ export default function Dashboard() {
         nome: critical.nome,
         lucroLiquido: critical.lucroPorUnidade,
         margemLiquida: critical.margemPercentual,
-        emRisco: true,
+        emPrejuizo: critical.lucroPorUnidade < 0 || critical.margemPercentual < 0,
       };
     }
     const piores = [...productHealthReport.itens]
@@ -336,7 +265,7 @@ export default function Dashboard() {
       nome: pior.nome,
       lucroLiquido: pior.lucroPorUnidade,
       margemLiquida: pior.margemPercentual,
-      emRisco: pior.status === 'CRITICAL',
+      emPrejuizo: pior.lucroPorUnidade < 0 || pior.margemPercentual < 0,
     };
   }, [productHealthDashboard.produtosEmRisco, productHealthReport.itens]);
 
@@ -344,6 +273,36 @@ export default function Dashboard() {
     if (!relatorioPorMes || relatorioPorMes.length === 0) return null;
     return relatorioPorMes[0];
   }, [relatorioPorMes]);
+
+  const margemMediaPortfolio = useMemo(() => {
+    const comMargem = productHealthReport.itens.filter(
+      (i) => i.custoDisponivel && i.precoDefinido,
+    );
+    if (comMargem.length === 0) return null;
+    const soma = comMargem.reduce((acc, i) => acc + i.margemPercentual, 0);
+    return soma / comMargem.length;
+  }, [productHealthReport.itens]);
+
+  /** Maior / menor margem do catálogo (por % de margem), sem alterar regras de cálculo. */
+  const destaquesMargemPortfolio = useMemo(() => {
+    const comMargem = productHealthReport.itens.filter(
+      (i) => i.custoDisponivel && i.precoDefinido,
+    );
+    if (comMargem.length === 0) return { maior: null, menor: null };
+    const ordenados = [...comMargem].sort((a, b) => b.margemPercentual - a.margemPercentual);
+    const maior = ordenados[0] ?? null;
+    const menor =
+      ordenados.length >= 2 ? ordenados[ordenados.length - 1] ?? null : null;
+    return { maior, menor };
+  }, [productHealthReport.itens]);
+
+  const resumoPortfolio = useMemo(() => {
+    const itens = productHealthReport.itens;
+    const cadastrados = itens.length;
+    const comFicha = itens.filter((i) => i.temFichaTecnica).length;
+    const precificados = itens.filter((i) => i.precoDefinido).length;
+    return { cadastrados, comFicha, precificados };
+  }, [productHealthReport.itens]);
 
   const mostrarMenorMargem = !!(
     menosLucrativoDisplay &&
@@ -389,6 +348,77 @@ export default function Dashboard() {
   const isLoading = loadingCatalog || loadingInsumos;
 
   const kpiEmRisco = productHealthDashboard.quantidadeEmRisco;
+  const quantidadeEmRisco = kpiEmRisco > 0 ? kpiEmRisco : produtosEmRisco.length;
+
+  const assistenteDashboard = useMemo(() => {
+    // Volumes reais mensais ainda não estão disponíveis no produto.
+    // Enquanto a série histórica não existir, a avaliação permanece em "sem-historico"
+    // e o Assistente não recomenda revisar a média (sem justificativa = sem CTA).
+    const recomendacaoMedia = avaliarRecomendacaoMediaUnidades({
+      mediaCadastrada: null,
+      volumesReaisMensais: [],
+    });
+
+    return construirAssistenteDashboard({
+      produtosSemFicha,
+      produtosEmRisco: quantidadeEmRisco,
+      recomendacaoMedia,
+    });
+  }, [produtosSemFicha, quantidadeEmRisco]);
+
+  const resultadoNegocioMes = useMemo(() => {
+    if (useApiKpi) return num(dashApi!.resultadoOperacional);
+    if (ultimoRelatorio) return ultimoRelatorio.resultado;
+    return null;
+  }, [useApiKpi, dashApi, ultimoRelatorio]);
+
+  const irParaPrecificacaoComContexto = useCallback(() => {
+    const produtoIds = produtosEmRisco.map((p) => p.id);
+    const rota = solicitarNavegacaoContextual({
+      origem: 'dashboard',
+      pendencia: 'prejuizo',
+      destino: 'precificacao',
+      produtoIds,
+      mensagemContexto: 'Você veio do Dashboard para revisar produtos com prejuízo.',
+      mensagemOrientacao:
+        'Existem produtos sendo vendidos com prejuízo. Utilize o Assistente Inteligente para localizar rapidamente esses produtos e revisar seus preços.',
+    });
+    setDialogAberto(null);
+    navigate(rota);
+  }, [navigate, produtosEmRisco]);
+
+  const resolverPendenciaAssistente = useCallback(
+    (id: PendenciaAssistenteDashboardId) => {
+      if (id === 'sem-ficha') {
+        navigate(
+          solicitarNavegacaoContextual({
+            origem: 'dashboard',
+            pendencia: 'sem-ficha',
+            destino: 'fichas-tecnicas',
+            mensagemOrientacao: 'Os produtos sem ficha técnica estão listados aqui.',
+          }),
+        );
+        return;
+      }
+
+      if (id === 'em-risco') {
+        setDialogAberto('risco');
+        return;
+      }
+
+      if (id === 'media-vendas') {
+        navigate(
+          solicitarNavegacaoContextual({
+            origem: 'dashboard',
+            pendencia: 'media-vendas',
+            destino: 'custos',
+            foco: 'media-vendas',
+          }),
+        );
+      }
+    },
+    [navigate],
+  );
 
   if (isLoading) {
     return (
@@ -406,7 +436,7 @@ export default function Dashboard() {
     return (
       <>
         <div className="space-y-4">
-          <h1 className="text-2xl font-bold text-foreground mb-2">Dashboard</h1>
+          <PageHeader titulo="Dashboard" />
           <DashboardBoasVindas
             passos={passosOnboarding}
             onCadastrarIngredientes={() => navigate('/ingredientes')}
@@ -415,6 +445,8 @@ export default function Dashboard() {
         <ModalComecePorAqui
           aberto={modalOnboardingAberto}
           onAbertoChange={setModalOnboardingAberto}
+          onComecarCadastro={abrirCadastroManual}
+          onImportarPlanilha={abrirCentralImportacao}
         />
       </>
     );
@@ -423,25 +455,23 @@ export default function Dashboard() {
   return (
     <TooltipProvider>
       <div className="space-y-6 animate-fade-in pb-16">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <h1 className="page-header mb-0">Dashboard</h1>
-          {dashDataSource === 'fallback' && !loadingDash && (
-            <Badge variant="outline" className="w-fit border-warning/50 text-warning">
-              KPIs financeiros: cálculo local
-            </Badge>
-          )}
-        </div>
+        <PageHeader
+          titulo="Dashboard"
+          acao={
+            dashDataSource === 'fallback' && !loadingDash ? (
+              <Badge variant="outline" className="w-fit border-warning/50 text-warning">
+                KPIs financeiros: cálculo local
+              </Badge>
+            ) : undefined
+          }
+        />
 
         {productsOffline && productsErrorMessage && (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-sm">
-            <div className="flex items-start gap-2 flex-1">
-              <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-              <p className="text-destructive">{productsErrorMessage}</p>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => refetchProducts()}>
-              Recarregar produtos
-            </Button>
-          </div>
+          <BannerErro
+            mensagem={productsErrorMessage}
+            onRetry={() => refetchProducts()}
+            retryLabel="Recarregar produtos"
+          />
         )}
 
         {isOffline && (
@@ -459,12 +489,17 @@ export default function Dashboard() {
           </Alert>
         )}
 
-        {useApiKpi && dashApi!.avisos.some(avisoEhCritico) && (
+        <AssistenteInteligenteDashboard
+          resumo={assistenteDashboard}
+          onResolverPendencia={resolverPendenciaAssistente}
+        />
+
+        {useApiKpi && (dashApi!.avisos ?? []).some(avisoEhCritico) && (
           <Alert className="bg-background border-critical-surface-foreground/30">
             <AlertTriangle className="h-4 w-4 text-critical-surface-foreground" />
             <AlertDescription>
               <ul className="list-disc list-inside text-sm text-critical-surface-foreground space-y-0.5">
-                {dashApi!.avisos.filter(avisoEhCritico).map((a) => (
+                {(dashApi!.avisos ?? []).filter(avisoEhCritico).map((a) => (
                   <li key={a}>{formatarAvisoDashboard(a)}</li>
                 ))}
               </ul>
@@ -472,22 +507,9 @@ export default function Dashboard() {
           </Alert>
         )}
 
-        {useApiKpi && dashApi!.avisos.some((a) => !avisoEhCritico(a)) && (
-          <Alert className="bg-attention-surface border-attention-surface-foreground/30">
-            <Info className="h-4 w-4 text-attention-surface-foreground" />
-            <AlertDescription>
-              <ul className="list-disc list-inside text-sm text-muted-foreground space-y-0.5">
-                {dashApi!.avisos.filter((a) => !avisoEhCritico(a)).map((a) => (
-                  <li key={a}>{formatarAvisoDashboard(a)}</li>
-                ))}
-              </ul>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {/* Resumo executivo — as 3 perguntas principais do empreendedor */}
+        {/* Indicadores financeiros */}
         {useApiKpi && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <Card className="bg-gradient-to-br from-success/20 to-success/5 border-success/30">
               <CardContent className="pt-6">
                 <div className="flex items-center gap-3">
@@ -500,6 +522,62 @@ export default function Dashboard() {
                     <p className="text-xs text-muted-foreground leading-tight mt-1">
                       Acumulado neste mês.
                     </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card
+              className={cn(
+                resultadoNegocioMes == null
+                  ? 'bg-neutral-surface border-neutral-surface-foreground/30'
+                  : resultadoNegocioMes >= 0
+                    ? 'bg-gradient-to-br from-success/20 to-success/5 border-success/30'
+                    : 'bg-critical-surface/40 border-critical-surface-foreground/30',
+              )}
+            >
+              <CardContent className="pt-6">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={cn(
+                      'p-3 rounded-xl shrink-0',
+                      resultadoNegocioMes == null
+                        ? 'bg-neutral-surface-foreground/15 text-neutral-surface-foreground'
+                        : resultadoNegocioMes >= 0
+                          ? 'bg-success/20 text-success'
+                          : 'bg-critical-surface text-critical-surface-foreground',
+                    )}
+                  >
+                    <DollarSign size={24} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm text-muted-foreground">Resultado do Negócio</p>
+                    {resultadoNegocioMes == null ? (
+                      <>
+                        <p className="text-3xl font-bold text-foreground mt-0.5">—</p>
+                        <p className="text-xs text-muted-foreground leading-tight mt-1">
+                          Ainda sem resultado operacional neste mês.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p
+                          className={cn(
+                            'text-3xl font-bold',
+                            resultadoNegocioMes >= 0
+                              ? 'text-success'
+                              : 'text-critical-surface-foreground',
+                          )}
+                        >
+                          {formatarMoeda(resultadoNegocioMes)}
+                        </p>
+                        <p className="text-xs text-muted-foreground leading-tight mt-1">
+                          {resultadoNegocioMes >= 0
+                            ? 'Lucro acumulado neste mês.'
+                            : 'Prejuízo acumulado neste mês.'}
+                        </p>
+                      </>
+                    )}
                   </div>
                 </div>
               </CardContent>
@@ -624,31 +702,6 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Card de recomendação: revisar média de vendas */}
-        {useApiKpi && (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-lg border border-attention-surface-foreground/30 bg-attention-surface px-4 py-3">
-            <div className="flex items-start gap-3 flex-1">
-              <div className="p-1.5 rounded-lg bg-attention-surface-foreground/15 text-attention-surface-foreground shrink-0">
-                <Pencil size={16} />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-foreground">Revisar média de vendas</p>
-                <p className="text-xs text-muted-foreground">
-                  Atualize a média utilizada nos cálculos para manter as projeções do Dashboard mais próximas da realidade.
-                </p>
-              </div>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0 border-attention-surface-foreground/40 bg-background text-attention-surface-foreground hover:bg-attention-surface hover:text-attention-surface-foreground"
-              onClick={() => navigate('/custos')}
-            >
-              Revisar agora
-            </Button>
-          </div>
-        )}
-
         {/* Bloco de orientação prática (situações sem risco) */}
         {produtosEmRisco.length === 0 && (
           <Card className="bg-muted/40 border-dashed">
@@ -725,32 +778,62 @@ export default function Dashboard() {
           )}
 
           {mostrarMenorMargem && (
-            <Card className={menosLucrativoDisplay.emRisco ? 'border-destructive/50' : ''}>
+            <Card className="border-attention-surface-foreground/30 bg-background">
               <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <TrendingDown className={menosLucrativoDisplay.emRisco ? 'text-destructive' : 'text-warning'} size={18} />
-                  Produto com Menor Margem
+                <CardTitle className="text-base flex items-center gap-2 text-attention-surface-foreground">
+                  <TrendingDown className="text-attention-surface-foreground" size={18} />
+                  Produto que precisa de atenção
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex justify-between items-center">
-                  <div>
-                    <p className="font-semibold text-lg">{formatarNomeExibicao(menosLucrativoDisplay.nome)}</p>
-                    <p className="text-sm text-muted-foreground">
-                      Lucro: {formatarMoeda(menosLucrativoDisplay.lucroLiquido)} ({formatarPorcentagem(menosLucrativoDisplay.margemLiquida)})
+                <div className="flex justify-between items-start gap-4">
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-semibold text-lg text-foreground">
+                      {formatarNomeExibicao(menosLucrativoDisplay.nome)}
                     </p>
-                    {menosLucrativoDisplay.margemLiquida < 0 && (
-                      <p className="text-[11px] text-destructive mt-1">
-                        Este produto está dando prejuízo. Vale revisar o preço de venda e os custos.
+                    <p className="text-sm text-muted-foreground">
+                      Lucro:{' '}
+                      <span
+                        className={
+                          menosLucrativoDisplay.lucroLiquido < 0
+                            ? 'text-critical-surface-foreground font-medium'
+                            : undefined
+                        }
+                      >
+                        {formatarMoeda(menosLucrativoDisplay.lucroLiquido)}
+                      </span>
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Margem:{' '}
+                      <span
+                        className={
+                          menosLucrativoDisplay.margemLiquida < 0
+                            ? 'text-critical-surface-foreground font-medium'
+                            : undefined
+                        }
+                      >
+                        {formatarPorcentagem(menosLucrativoDisplay.margemLiquida)}
+                      </span>
+                    </p>
+                    {menosLucrativoDisplay.emPrejuizo ? (
+                      <p className="text-[11px] text-muted-foreground mt-1">
+                        Este produto está sendo vendido abaixo do custo recomendado.
                       </p>
-                    )}
-                    {menosLucrativoDisplay.margemLiquida >= 0 && menosLucrativoDisplay.margemLiquida < 10 && (
-                      <p className="text-[11px] text-warning mt-1">
+                    ) : menosLucrativoDisplay.margemLiquida < 10 ? (
+                      <p className="text-[11px] text-attention-surface-foreground mt-1">
                         Margem muito apertada. Considere ajustar preço ou reduzir custos.
                       </p>
-                    )}
+                    ) : null}
                   </div>
-                  <Badge variant={menosLucrativoDisplay.emRisco ? 'destructive' : 'outline'}>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      'shrink-0 border-attention-surface-foreground/40',
+                      menosLucrativoDisplay.lucroLiquido < 0
+                        ? 'text-critical-surface-foreground'
+                        : 'text-attention-surface-foreground',
+                    )}
+                  >
                     {formatarMoeda(menosLucrativoDisplay.lucroLiquido)}/un
                   </Badge>
                 </div>
@@ -758,41 +841,6 @@ export default function Dashboard() {
             </Card>
           )}
         </div>
-
-        {/* Produtos em risco — problema específico + orientação (complementa o indicador "Em Risco") */}
-        {produtosEmRisco.length > 0 && (
-          <Card className="border-destructive/30">
-            <CardContent className="pt-6">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                <div className="flex items-start gap-3 flex-1">
-                  <div className="p-2 rounded-lg bg-destructive/10 text-destructive shrink-0">
-                    <AlertTriangle size={20} />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-destructive">Produtos com risco de prejuízo</p>
-                    <p className="text-sm text-foreground/80 mt-0.5">
-                      {(kpiEmRisco > 0 ? kpiEmRisco : produtosEmRisco.length) === 1
-                        ? 'Encontramos 1 produto que pode estar reduzindo o lucro do seu negócio.'
-                        : `Encontramos ${kpiEmRisco > 0 ? kpiEmRisco : produtosEmRisco.length} produtos que podem estar reduzindo o lucro do seu negócio.`}
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Vale revisar o preço antes que afete seus resultados.
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => setDialogAberto('risco')}
-                >
-                  Ver produtos em risco
-                  <ArrowRight size={14} className="ml-1.5" />
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
 
         {/* Dialog: Todos os Produtos */}
         <Dialog open={dialogAberto === 'produtos'} onOpenChange={() => setDialogAberto(null)}>
@@ -887,64 +935,130 @@ export default function Dashboard() {
               ))}
             </div>
             <div className="flex justify-end pt-4">
-              <Button variant="outline" onClick={() => navigate('/precificacao')}>
-                Ir para precificação
+              <Button variant="outline" onClick={irParaPrecificacaoComContexto}>
+                Ir para Precificação
               </Button>
             </div>
           </DialogContent>
         </Dialog>
 
-        {/* Relatórios Mensais: uma linha expansível por mês com dados */}
-        {(loadingRelatorio || relatorioPorMes.length > 0) && (
-          <Card>
-            <CardHeader
-              className="cursor-pointer select-none flex flex-row items-center justify-between gap-2 py-6 transition-colors hover:bg-muted/40 rounded-t-lg"
-              onClick={() => setRelatoriosAberto((prev) => !prev)}
-            >
-              <CardTitle className="text-lg flex items-center gap-2">
-                <BarChart3 size={20} />
-                Relatórios
-              </CardTitle>
-              <span className="text-muted-foreground shrink-0" aria-hidden="true">
-                {relatoriosAberto ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-              </span>
-            </CardHeader>
-            {relatoriosAberto && (
-              <CardContent>
-                {loadingRelatorio ? (
-                  <Skeleton className="h-24 w-full" />
-                ) : (
-                  <Accordion type="single" collapsible defaultValue="">
-                    {relatorioPorMes.map((r) => (
-                      <AccordionItem key={r.mesKey} value={r.mesKey}>
-                        <AccordionTrigger className="hover:no-underline">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-medium capitalize">
-                              {format(r.mes, 'MMMM yyyy', { locale: ptBR })}
-                            </span>
-                            <span
-                              className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${r.resultado >= 0 ? 'bg-success/15 text-success' : 'bg-destructive/15 text-destructive'}`}
-                            >
-                              {r.resultado >= 0 ? 'Lucro' : 'Prejuízo'}
-                            </span>
-                          </div>
-                        </AccordionTrigger>
-                        <AccordionContent>
-                          <DetalheRelatorioMensal r={r} />
-                        </AccordionContent>
-                      </AccordionItem>
-                    ))}
-                  </Accordion>
-                )}
-              </CardContent>
-            )}
-          </Card>
-        )}
+        {/* Resumo Executivo — saúde operacional do portfólio */}
+        <Card className="border-border/60 bg-muted/10 shadow-none">
+          <CardHeader className="pb-2 pt-5">
+            <CardTitle className="text-base font-semibold tracking-tight text-foreground flex items-center gap-2">
+              <BarChart3 size={18} className="text-muted-foreground" />
+              Resumo Executivo
+            </CardTitle>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              Estado operacional do catálogo.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-5 pb-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2.5 rounded-xl border border-neutral-surface-foreground/15 bg-background/70 px-4 py-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-surface-foreground flex items-center gap-1.5">
+                  <Package size={13} aria-hidden />
+                  Portfólio
+                </p>
+                <ul className="space-y-2.5">
+                  <li className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm text-muted-foreground">Produtos cadastrados</span>
+                    <span className="text-sm font-medium text-foreground tabular-nums">
+                      {resumoPortfolio.cadastrados}
+                    </span>
+                  </li>
+                  <li className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm text-muted-foreground">Com ficha técnica</span>
+                    <span className="text-sm font-medium text-foreground tabular-nums">
+                      {resumoPortfolio.cadastrados > 0
+                        ? `${resumoPortfolio.comFicha} de ${resumoPortfolio.cadastrados}`
+                        : '0'}
+                    </span>
+                  </li>
+                  <li className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm text-muted-foreground">Precificados</span>
+                    <span className="text-sm font-medium text-foreground tabular-nums">
+                      {resumoPortfolio.cadastrados > 0
+                        ? `${resumoPortfolio.precificados} de ${resumoPortfolio.cadastrados}`
+                        : '0'}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="space-y-2.5 rounded-xl border border-positive-surface-foreground/20 bg-positive-surface/20 px-4 py-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-positive-surface-foreground flex items-center gap-1.5">
+                  <TrendingUp size={13} aria-hidden />
+                  Desempenho
+                </p>
+                <ul className="space-y-2.5">
+                  <li className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm text-muted-foreground">Margem média</span>
+                    <span
+                      className={cn(
+                        'text-sm font-semibold tabular-nums',
+                        margemMediaPortfolio == null
+                          ? 'text-muted-foreground'
+                          : margemMediaPortfolio >= 0
+                            ? 'text-positive-surface-foreground'
+                            : 'text-critical-surface-foreground',
+                      )}
+                    >
+                      {margemMediaPortfolio != null
+                        ? formatarPorcentagem(margemMediaPortfolio)
+                        : '—'}
+                    </span>
+                  </li>
+                  <li className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm text-muted-foreground">Maior margem</span>
+                    <span className="text-sm font-semibold text-positive-surface-foreground text-right truncate max-w-[58%]">
+                      {destaquesMargemPortfolio.maior
+                        ? `${formatarNomeExibicao(destaquesMargemPortfolio.maior.nome)} (${formatarPorcentagem(destaquesMargemPortfolio.maior.margemPercentual)})`
+                        : '—'}
+                    </span>
+                  </li>
+                  <li className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm text-muted-foreground">Menor margem</span>
+                    <span
+                      className={cn(
+                        'text-sm font-semibold text-right truncate max-w-[58%]',
+                        !destaquesMargemPortfolio.menor
+                          ? 'text-muted-foreground'
+                          : destaquesMargemPortfolio.menor.margemPercentual < 0
+                            ? 'text-critical-surface-foreground'
+                            : 'text-attention-surface-foreground',
+                      )}
+                    >
+                      {destaquesMargemPortfolio.menor
+                        ? `${formatarNomeExibicao(destaquesMargemPortfolio.menor.nome)} (${formatarPorcentagem(destaquesMargemPortfolio.menor.margemPercentual)})`
+                        : '—'}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => navigate('/relatorios')}
+              >
+                Abrir Central de Relatórios
+                <ArrowRight size={14} className="ml-1.5" />
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
       {exibirOnboarding && (
         <ModalComecePorAqui
           aberto={modalOnboardingAberto}
           onAbertoChange={setModalOnboardingAberto}
+          onComecarCadastro={abrirCadastroManual}
+          onImportarPlanilha={abrirCentralImportacao}
         />
       )}
     </TooltipProvider>

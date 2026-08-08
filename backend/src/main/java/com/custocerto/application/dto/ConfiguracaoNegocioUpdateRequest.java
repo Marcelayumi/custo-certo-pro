@@ -13,6 +13,10 @@ public record ConfiguracaoNegocioUpdateRequest(
         @DecimalMin(value = "0", inclusive = true)
         BigDecimal salarioProducao,
 
+        @NotNull
+        @DecimalMin(value = "0", inclusive = true)
+        BigDecimal proLabore,
+
         @Min(1) @Max(31)
         short diasProducaoMes,
 

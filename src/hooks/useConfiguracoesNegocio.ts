@@ -18,6 +18,7 @@ export type ConfiguracaoNegocioUpdateInput = Partial<{
   volume_mensal_estimado: number;
   tipo_local: string;
   salario_producao: number;
+  pro_labore: number;
   dias_producao_mes: number;
   horas_producao_dia: number;
   dias_funcionamento_mes: number;
@@ -33,6 +34,7 @@ function inputParaPartial(dados: ConfiguracaoNegocioUpdateInput): ConfiguracaoNe
     partial.volumeVendasMensalEstimado = dados.volume_mensal_estimado;
   }
   if (dados.salario_producao !== undefined) partial.salario_producao = dados.salario_producao;
+  if (dados.pro_labore !== undefined) partial.pro_labore = dados.pro_labore;
   if (dados.dias_producao_mes !== undefined) partial.dias_producao_mes = dados.dias_producao_mes;
   if (dados.horas_producao_dia !== undefined) partial.horas_producao_dia = dados.horas_producao_dia;
   if (dados.dias_funcionamento_mes !== undefined) {
@@ -79,6 +81,7 @@ export function useConfiguracoesNegocio() {
   });
 
   const salarioProducao = Number(config?.salarioProducao || 0);
+  const proLabore = Number(config?.proLabore || 0);
   const diasProducaoMes = Number(config?.diasProducaoMes || 22);
   const horasProducaoDia = Number(config?.horasProducaoDia || 8);
   const diasFuncionamentoMes = Number(config?.diasFuncionamentoMes || 26);
@@ -105,6 +108,7 @@ export function useConfiguracoesNegocio() {
           volume_mensal_estimado: volumeMensalEstimado,
           tipo_local: tipoLocal,
           salario_producao: salarioProducao,
+          pro_labore: proLabore,
           dias_producao_mes: diasProducaoMes,
           horas_producao_dia: horasProducaoDia,
           dias_funcionamento_mes: diasFuncionamentoMes,
@@ -125,6 +129,7 @@ export function useConfiguracoesNegocio() {
     tipoLocal,
     trabalhaEmCasa,
     salarioProducao,
+    proLabore,
     diasProducaoMes,
     horasProducaoDia,
     diasFuncionamentoMes,

@@ -1,4 +1,4 @@
-export type UnidadeBase = 'g' | 'ml' | 'unidade';
+export type UnidadeBase = 'g' | 'ml' | 'unidade' | 'mm';
 export type TipoProduto = 'unitario' | 'receita' | 'revenda' | 'preparo';
 export type UnidadeRendimento = 'g' | 'ml' | 'unidade';
 export type TipoCustoVariavel = 'percentual' | 'fixo';
@@ -52,6 +52,7 @@ export interface Produto {
   unidade_rendimento?: UnidadeRendimento | null;
   tempo_producao: number;
   categoria: CategoriaProduto;
+  incluir_custo_fixo?: boolean;
   created_at: string;
   updated_at: string;
 }

@@ -3,6 +3,11 @@ export const ROTULO_MEDIA_DIA_UTIL = 'Média por dia útil decorrido';
 export const SUBTITULO_MEDIA_DIA_UTIL =
   'Faturamento dividido pelos dias de funcionamento já transcorridos no mês.';
 
+export const ROTULO_META_DIARIA_NECESSARIA = 'Meta diária necessária';
+
+export const SUBTITULO_META_DIARIA_NECESSARIA =
+  'Quanto você precisa vender por dia útil daqui para frente para atingir a meta.';
+
 export const SUBTITULO_PROJECAO_MENSAL =
   'Estimativa se o ritmo atual se mantiver até o fim do mês.';
 

@@ -13,10 +13,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class AuthService {
+
+    /** ~2 MB de arquivo → data URL base64 cabe com folga. */
+    private static final int MAX_FOTO_DATA_URL_CHARS = 2_800_000;
+    private static final Pattern FOTO_DATA_URL = Pattern.compile(
+            "^data:image/(png|jpe?g|webp|gif);base64,",
+            Pattern.CASE_INSENSITIVE
+    );
 
     private final UsuarioAppJpaRepository usuarioAppJpaRepository;
     private final NegocioBootstrapService negocioBootstrapService;
@@ -38,6 +47,8 @@ public class AuthService {
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         String email = normalizeEmail(request.email());
+
+        PasswordPolicyValidator.assertValid(request.senha());
 
         if (usuarioAppJpaRepository.existsByEmailIgnoreCase(email)) {
             throw new BusinessException(
@@ -89,6 +100,29 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public AuthUserResponse me(UUID userId) {
+        return jwtService.toUserResponse(requireUsuarioAtivo(userId));
+    }
+
+    @Transactional
+    public AuthUserResponse atualizarFotoPerfil(UUID userId, String dataUrl) {
+        String normalizado = validarDataUrlFoto(dataUrl);
+        UsuarioAppEntity usuario = requireUsuarioAtivo(userId);
+        usuario.setFotoPerfil(normalizado);
+        usuario.setAtualizadoEm(OffsetDateTime.now());
+        usuarioAppJpaRepository.save(usuario);
+        return jwtService.toUserResponse(usuario);
+    }
+
+    @Transactional
+    public AuthUserResponse removerFotoPerfil(UUID userId) {
+        UsuarioAppEntity usuario = requireUsuarioAtivo(userId);
+        usuario.setFotoPerfil(null);
+        usuario.setAtualizadoEm(OffsetDateTime.now());
+        usuarioAppJpaRepository.save(usuario);
+        return jwtService.toUserResponse(usuario);
+    }
+
+    private UsuarioAppEntity requireUsuarioAtivo(UUID userId) {
         UsuarioAppEntity usuario = usuarioAppJpaRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(
                         "USUARIO_NAO_ENCONTRADO",
@@ -103,12 +137,37 @@ public class AuthService {
                     HttpStatus.FORBIDDEN
             );
         }
+        return usuario;
+    }
 
-        return jwtService.toUserResponse(usuario);
+    static String validarDataUrlFoto(String dataUrl) {
+        if (dataUrl == null || dataUrl.isBlank()) {
+            throw new BusinessException(
+                    "FOTO_INVALIDA",
+                    "Envie uma imagem válida (PNG, JPG, WEBP ou GIF).",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+        String trimmed = dataUrl.trim();
+        if (trimmed.length() > MAX_FOTO_DATA_URL_CHARS) {
+            throw new BusinessException(
+                    "FOTO_MUITO_GRANDE",
+                    "Use um arquivo de até 2 MB.",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+        if (!FOTO_DATA_URL.matcher(trimmed).find()) {
+            throw new BusinessException(
+                    "FOTO_INVALIDA",
+                    "Envie uma imagem válida (PNG, JPG, WEBP ou GIF).",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+        return trimmed;
     }
 
     private static String normalizeEmail(String email) {
-        return email.trim().toLowerCase();
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     private static BusinessException invalidCredentials() {

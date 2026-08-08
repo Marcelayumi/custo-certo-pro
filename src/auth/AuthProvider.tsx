@@ -22,6 +22,7 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   loading: boolean;
   completeAuth: (response: AuthResponse) => void;
+  updateUser: (partial: Partial<AuthUser>) => void;
   signOut: () => Promise<void>;
 };
 
@@ -50,6 +51,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [queryClient],
   );
+
+  const updateUser = useCallback((partial: Partial<AuthUser>) => {
+    setUser((prev) => (prev ? { ...prev, ...partial } : null));
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -92,9 +97,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: !!user,
       loading,
       completeAuth,
+      updateUser,
       signOut,
     }),
-    [user, loading, completeAuth, signOut],
+    [user, loading, completeAuth, updateUser, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

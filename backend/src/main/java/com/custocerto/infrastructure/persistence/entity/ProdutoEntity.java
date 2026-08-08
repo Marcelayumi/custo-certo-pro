@@ -65,6 +65,9 @@ public class ProdutoEntity {
     @Column(nullable = false)
     private boolean ativo = true;
 
+    @Column(name = "incluir_custo_fixo_precificacao", nullable = false)
+    private boolean incluirCustoFixoPrecificacao = false;
+
     @Column(name = "excluido_em")
     private OffsetDateTime excluidoEm;
 

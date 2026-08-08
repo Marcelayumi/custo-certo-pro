@@ -1,4 +1,4 @@
-import { format } from 'date-fns';
+import { eachDayOfInterval, endOfMonth, format, startOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { formatarMoeda } from '@/lib/formatters';
 
@@ -6,7 +6,9 @@ export const coresEvolucaoFaturamento = {
   acima: 'hsl(var(--positive-surface-foreground))',
   neutro: 'hsl(var(--neutral-surface-foreground))',
   abaixo: 'hsl(var(--critical-surface-foreground))',
-  linhaMedia: 'hsl(var(--neutral-surface-foreground) / 0.35)',
+  linhaMedia: 'hsl(var(--muted-foreground) / 0.28)',
+  linhaMetaDiaria: 'hsl(var(--primary))',
+  vazio: 'hsl(var(--muted-foreground) / 0.15)',
 } as const;
 
 export type SemanticoEvolucao = 'positive' | 'neutral' | 'attention' | 'critical';
@@ -41,6 +43,7 @@ export type PontoEvolucaoFaturamento = {
   semantico: SemanticoBarra;
   corBarra: string;
   textoComparacaoMedia: string;
+  temLancamento: boolean;
 };
 
 export type SemanticoBarra = 'positive' | 'neutral' | 'critical';
@@ -85,7 +88,8 @@ function agregarFaturamentoPorDia(faturamentos: FaturamentoDiaInput[]): Map<stri
   return porData;
 }
 
-function corParaSemantico(semantico: SemanticoBarra): string {
+function corParaSemantico(semantico: SemanticoBarra, temLancamento: boolean): string {
+  if (!temLancamento) return coresEvolucaoFaturamento.vazio;
   if (semantico === 'positive') return coresEvolucaoFaturamento.acima;
   if (semantico === 'critical') return coresEvolucaoFaturamento.abaixo;
   return coresEvolucaoFaturamento.neutro;
@@ -99,53 +103,72 @@ export function classificarDiaVsMedia(faturamento: number, media: number): Seman
   return 'neutral';
 }
 
-function textoComparacaoMedia(diferenca: number, media: number): string {
+function textoComparacaoMedia(diferenca: number, media: number, temLancamento: boolean): string {
+  if (!temLancamento) return 'Sem lançamento neste dia';
   if (media <= 0) return 'Média ainda não calculada';
   if (Math.abs(diferenca) < 0.01) return 'Na média diária do mês';
   if (diferenca > 0) return `Acima da média diária em ${formatarMoeda(diferenca)}`;
   return `Abaixo da média diária em ${formatarMoeda(Math.abs(diferenca))}`;
 }
 
+/**
+ * Monta a evolução com eixo X fixo cobrindo todos os dias do mês.
+ * Dias sem lançamento permanecem com faturamento 0 (barra vazia).
+ */
 export function montarEvolucaoFaturamento(
   faturamentos: FaturamentoDiaInput[],
   mediaDiaria: number,
+  mesReferencia: Date = new Date(),
 ): PontoEvolucaoFaturamento[] {
   const porData = agregarFaturamentoPorDia(faturamentos);
+  const inicio = startOfMonth(mesReferencia);
+  const fim = endOfMonth(mesReferencia);
 
-  return [...porData.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([dataIso, faturamento]) => {
-      const dataRef = new Date(`${dataIso}T12:00:00`);
-      const dataCurta = format(dataRef, 'dd/MM', { locale: ptBR });
-      const dia = format(dataRef, 'dd');
-      const rotuloEixo = format(dataRef, 'dd/MMM', { locale: ptBR }).toLowerCase();
-      const diferencaMedia = faturamento - mediaDiaria;
-      const semantico = classificarDiaVsMedia(faturamento, mediaDiaria);
+  return eachDayOfInterval({ start: inicio, end: fim }).map((diaRef) => {
+    const dataIso = format(diaRef, 'yyyy-MM-dd');
+    const faturamento = porData.get(dataIso) ?? 0;
+    const temLancamento = porData.has(dataIso);
+    const dataCurta = format(diaRef, 'dd/MM', { locale: ptBR });
+    const dia = format(diaRef, 'dd');
+    const diferencaMedia = faturamento - mediaDiaria;
+    const semantico = temLancamento
+      ? classificarDiaVsMedia(faturamento, mediaDiaria)
+      : 'neutral';
 
-      return {
-        dia,
-        dataIso,
-        dataCurta,
-        rotuloEixo,
-        faturamento,
-        mediaMensal: mediaDiaria,
-        diferencaMedia,
-        semantico,
-        corBarra: corParaSemantico(semantico),
-        textoComparacaoMedia: textoComparacaoMedia(diferencaMedia, mediaDiaria),
-      };
-    });
+    return {
+      dia,
+      dataIso,
+      dataCurta,
+      rotuloEixo: dia,
+      faturamento,
+      mediaMensal: mediaDiaria,
+      diferencaMedia,
+      semantico,
+      corBarra: corParaSemantico(semantico, temLancamento),
+      textoComparacaoMedia: textoComparacaoMedia(diferencaMedia, mediaDiaria, temLancamento),
+      temLancamento,
+    };
+  });
+}
+
+function pontosComLancamento(pontos: PontoEvolucaoFaturamento[]): PontoEvolucaoFaturamento[] {
+  return pontos.filter((ponto) => ponto.temLancamento);
 }
 
 export function calcularResumoEvolucao(
   pontos: PontoEvolucaoFaturamento[],
   mediaDiaria: number,
 ): ResumoEvolucaoFaturamento | null {
-  if (pontos.length === 0) return null;
+  const comLancamento = pontosComLancamento(pontos);
+  if (comLancamento.length === 0) return null;
 
-  const maior = pontos.reduce((acc, ponto) => (ponto.faturamento > acc.faturamento ? ponto : acc));
-  const menor = pontos.reduce((acc, ponto) => (ponto.faturamento < acc.faturamento ? ponto : acc));
-  const diasAcimaMedia = pontos.filter((ponto) => ponto.faturamento > mediaDiaria).length;
+  const maior = comLancamento.reduce((acc, ponto) =>
+    ponto.faturamento > acc.faturamento ? ponto : acc,
+  );
+  const menor = comLancamento.reduce((acc, ponto) =>
+    ponto.faturamento < acc.faturamento ? ponto : acc,
+  );
+  const diasAcimaMedia = comLancamento.filter((ponto) => ponto.faturamento > mediaDiaria).length;
 
   return {
     maiorValor: maior.faturamento,
@@ -154,7 +177,7 @@ export function calcularResumoEvolucao(
     menorDataCurta: menor.dataCurta,
     mediaDiaria,
     diasAcimaMedia,
-    totalDias: pontos.length,
+    totalDias: comLancamento.length,
   };
 }
 
@@ -204,9 +227,25 @@ function desempenhoCaiuNoMes(pontos: PontoEvolucaoFaturamento[]): boolean {
 export function gerarFraseInsightEvolucao(
   pontos: PontoEvolucaoFaturamento[],
 ): FraseInsightEvolucao | null {
-  if (pontos.length === 0) return null;
+  const comLancamento = pontosComLancamento(pontos);
+  if (comLancamento.length === 0) return null;
 
-  const ultimosAbaixo = contarUltimosConsecutivosAbaixoMedia(pontos);
+  if (comLancamento.length < 2) {
+    return {
+      texto: 'Sem histórico suficiente para comparação.',
+      semantico: 'neutral',
+    };
+  }
+
+  const media = comLancamento[0].mediaMensal;
+  if (media <= 0) {
+    return {
+      texto: 'Sem histórico suficiente para comparação.',
+      semantico: 'neutral',
+    };
+  }
+
+  const ultimosAbaixo = contarUltimosConsecutivosAbaixoMedia(comLancamento);
   if (ultimosAbaixo >= 2) {
     const label = ultimosAbaixo === 2 ? 'dois' : String(ultimosAbaixo);
     return {
@@ -218,39 +257,38 @@ export function gerarFraseInsightEvolucao(
     };
   }
 
-  if (tendenciaCrescenteUltimosDias(pontos, 3)) {
+  if (tendenciaCrescenteUltimosDias(comLancamento, 3)) {
     return {
       texto: 'Seu faturamento cresceu nos últimos três dias.',
       semantico: 'positive',
     };
   }
 
-  if (inicioMesExcelente(pontos)) {
+  if (inicioMesExcelente(comLancamento)) {
     return {
       texto: 'Você teve um excelente início de mês.',
       semantico: 'positive',
     };
   }
 
-  if (desempenhoCaiuNoMes(pontos)) {
+  if (desempenhoCaiuNoMes(comLancamento)) {
     return {
       texto: 'O desempenho caiu em relação ao início do mês.',
       semantico: 'attention',
     };
   }
 
-  if (faturamentoEstavel(pontos)) {
+  if (faturamentoEstavel(comLancamento)) {
     return {
       texto: 'O faturamento está estável.',
       semantico: 'neutral',
     };
   }
 
-  const media = pontos[0].mediaMensal;
-  const acima = pontos.filter((p) => p.faturamento > media).length;
-  if (acima / pontos.length >= 0.6) {
+  const acima = comLancamento.filter((p) => p.faturamento > media).length;
+  if (acima / comLancamento.length >= 0.6) {
     return {
-      texto: `Você ficou acima da média em ${acima} de ${pontos.length} dias registrados.`,
+      texto: `Você ficou acima da média em ${acima} de ${comLancamento.length} dias registrados.`,
       semantico: 'positive',
     };
   }

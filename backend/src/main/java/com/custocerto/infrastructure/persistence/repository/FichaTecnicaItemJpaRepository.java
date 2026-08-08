@@ -28,6 +28,43 @@ public interface FichaTecnicaItemJpaRepository extends JpaRepository<FichaTecnic
             @Param("negocioId") UUID negocioId
     );
 
+    /**
+     * Produtos cuja ficha usa o insumo diretamente ou via base de produção (preparo)
+     * que contém o insumo na composição.
+     */
+    @Query("""
+            SELECT DISTINCT f.produto.id
+            FROM FichaTecnicaItemEntity i
+            JOIN i.fichaTecnica f
+            WHERE f.negocio.id = :negocioId
+              AND (
+                i.insumo.id = :insumoId
+                OR i.preparoProduto.id IN (
+                    SELECT fp.produto.id
+                    FROM FichaTecnicaItemEntity ip
+                    JOIN ip.fichaTecnica fp
+                    WHERE ip.insumo.id = :insumoId
+                      AND fp.negocio.id = :negocioId
+                )
+              )
+            """)
+    List<UUID> findProdutoIdsDependentesDeInsumo(
+            @Param("insumoId") UUID insumoId,
+            @Param("negocioId") UUID negocioId
+    );
+
+    @Query("""
+            SELECT DISTINCT f.produto.id
+            FROM FichaTecnicaItemEntity i
+            JOIN i.fichaTecnica f
+            WHERE f.negocio.id = :negocioId
+              AND i.preparoProduto.id = :preparoProdutoId
+            """)
+    List<UUID> findProdutoIdsDependentesDePreparo(
+            @Param("preparoProdutoId") UUID preparoProdutoId,
+            @Param("negocioId") UUID negocioId
+    );
+
     @Query(
             value = """
                     SELECT i.ficha_tecnica_id AS fichaTecnicaId,

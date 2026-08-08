@@ -33,9 +33,10 @@ export function clearTenantBrowserState(): void {
     const keysToRemove: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
-      if (key?.startsWith('custocerto:')) {
-        keysToRemove.push(key);
-      }
+      if (!key?.startsWith('custocerto:')) continue;
+      // Preferências de notificação são por userId — não vazar UI, mas preservam no re-login.
+      if (key.startsWith('custocerto:notif:')) continue;
+      keysToRemove.push(key);
     }
     keysToRemove.forEach((key) => window.localStorage.removeItem(key));
   } catch {

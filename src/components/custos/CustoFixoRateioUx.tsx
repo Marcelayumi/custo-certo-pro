@@ -174,6 +174,74 @@ export function InsightCustoFixoElevado({
   );
 }
 
+export function ComoCustosFixosDistribuidosCollapsible({
+  totalCustosFixos,
+  volumeMensal,
+  custoFixoPorUnidade,
+}: {
+  totalCustosFixos: number;
+  volumeMensal: number;
+  custoFixoPorUnidade: number;
+}) {
+  const [aberto, setAberto] = useState(false);
+
+  return (
+    <Collapsible open={aberto} onOpenChange={setAberto}>
+      <CollapsibleTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-auto px-0 py-1 text-sm text-muted-foreground hover:text-foreground justify-start font-normal"
+        >
+          {aberto
+            ? '▲ Como os custos fixos são distribuídos?'
+            : '▼ Como os custos fixos são distribuídos?'}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className={`mt-2 rounded-lg border p-4 text-sm space-y-4 ${badgeSemantico.neutral}`}>
+          <p className="text-muted-foreground leading-relaxed">
+            Os custos fixos do seu negócio (aluguel, energia, internet etc.) são distribuídos entre a
+            quantidade média de produtos vendidos por mês.
+          </p>
+
+          {volumeMensal > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-muted-foreground">Exemplo:</p>
+              <div className="rounded-md border bg-muted/30 p-3 space-y-3 text-sm">
+                <div>
+                  <p className="text-xs text-muted-foreground">Custos fixos mensais:</p>
+                  <p className="font-semibold">{formatarMoeda(totalCustosFixos)}</p>
+                </div>
+                <p className="text-muted-foreground text-center">÷</p>
+                <div>
+                  <p className="text-xs text-muted-foreground">Produção média mensal:</p>
+                  <p className="font-semibold">{volumeMensal.toLocaleString('pt-BR')} unidades</p>
+                </div>
+                <p className="text-muted-foreground text-center">=</p>
+                <div>
+                  <p className="font-semibold">{formatarMoeda(custoFixoPorUnidade)} por unidade</p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Configure o volume mensal estimado nas configurações do negócio para calcular a parcela por
+              unidade.
+            </p>
+          )}
+
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Esse valor é utilizado apenas quando a opção &quot;Incluir custos fixos no cálculo&quot; estiver
+            ativada.
+          </p>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 export function AjudaRateioCustosFixosCollapsible() {
   const [aberto, setAberto] = useState(false);
 
@@ -193,6 +261,11 @@ export function AjudaRateioCustosFixosCollapsible() {
           </p>
           <p className="mt-2">
             Quanto mais unidades você vende, menor é a parcela de custo fixo atribuída a cada uma.
+          </p>
+          <p className="mt-2">
+            Nem todo produto precisa receber uma parcela dos custos fixos. Produtos de baixo valor
+            podem não comportar esse rateio individualmente. Mesmo assim, os custos fixos precisam ser
+            cobertos pelo resultado geral das vendas do negócio.
           </p>
         </div>
       </CollapsibleContent>

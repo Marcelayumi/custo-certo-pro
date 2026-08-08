@@ -19,9 +19,14 @@ import {
   custosFixosApiQueryKey,
   despesasVariaveisApiQueryKey,
 } from '@/lib/custos/queryKeys';
+import type { CategoriaDespesaVariavelLegado } from '@/lib/custos/categoriasDespesaVariavel';
 import { mesesComDadosQueryKey } from '@/lib/faturamento/queryKeys';
 import { relatorioTodosMesesQueryKey } from '@/lib/relatorios/queryKeys';
 import { useTenantId } from '@/lib/auth/tenantScope';
+import {
+  capturarSnapshotAntesMutacao,
+  registrarImpactoCustoFixoAtualizado,
+} from '@/lib/precificacao/registrarImpactoMutacao';
 import {
   createCustoFixo,
   deleteCustoFixo,
@@ -89,7 +94,27 @@ export function useCustosFixos() {
       };
       return updateCustoFixo(dados.id, buildCustoFixoUpdateApi(apiCurrent, dados));
     },
-    onSuccess: invalidate,
+    onMutate: async (dados) => {
+      if (!tenantId) return undefined;
+      const currentList = queryClient.getQueryData<CustoFixoLegado[]>(queryKey) ?? [];
+      const anterior = currentList.find((c) => c.id === dados.id);
+      if (!anterior) return undefined;
+      return {
+        anterior,
+        snapshotsAntes: capturarSnapshotAntesMutacao(queryClient, tenantId),
+      };
+    },
+    onSuccess: (_data, dados, context) => {
+      if (tenantId && context?.anterior) {
+        registrarImpactoCustoFixoAtualizado(
+          tenantId,
+          context.anterior,
+          dados,
+          context.snapshotsAntes,
+        );
+      }
+      invalidate();
+    },
     onError: (error) => {
       console.error('Erro ao atualizar custo fixo:', error);
       toast.error(getApiErrorMessage(error) || 'Não foi possível salvar. Tente novamente.');
@@ -139,6 +164,7 @@ export function useCustosFixos() {
     isLoading,
     atualizar: atualizarMutation.mutate,
     adicionar: adicionarMutation.mutate,
+    adicionarAsync: adicionarMutation.mutateAsync,
     remover: removerMutation.mutate,
   };
 }
@@ -185,6 +211,7 @@ export function useDespesasVariaveis() {
       valor: number;
       forma_pagamento?: string;
       data_lancamento: string;
+      categoria: CategoriaDespesaVariavelLegado;
     }) => {
       return createDespesaVariavel(buildDespesaVariavelCreateApi(custo));
     },
@@ -217,6 +244,7 @@ export function useDespesasVariaveis() {
     isLoading,
     atualizar: atualizarMutation.mutate,
     adicionar: adicionarMutation.mutate,
+    adicionarAsync: adicionarMutation.mutateAsync,
     remover: removerMutation.mutate,
   };
 }

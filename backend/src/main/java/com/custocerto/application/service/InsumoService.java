@@ -8,6 +8,7 @@ import com.custocerto.application.port.InsumoFichaTecnicaVinculoPort;
 import com.custocerto.exception.BusinessException;
 import com.custocerto.infrastructure.persistence.entity.InsumoEntity;
 import com.custocerto.infrastructure.persistence.entity.NegocioEntity;
+import com.custocerto.infrastructure.persistence.repository.FichaTecnicaItemJpaRepository;
 import com.custocerto.infrastructure.persistence.repository.InsumoJpaRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ public class InsumoService {
 
     private final MvpNegocioResolver mvpNegocioResolver;
     private final InsumoJpaRepository insumoJpaRepository;
+    private final FichaTecnicaItemJpaRepository fichaTecnicaItemJpaRepository;
     private final InsumoMapper insumoMapper;
     private final PrecoUnitarioInsumoCalculator precoUnitarioInsumoCalculator;
     private final InsumoFichaTecnicaVinculoPort insumoFichaTecnicaVinculoPort;
@@ -30,12 +32,14 @@ public class InsumoService {
     public InsumoService(
             MvpNegocioResolver mvpNegocioResolver,
             InsumoJpaRepository insumoJpaRepository,
+            FichaTecnicaItemJpaRepository fichaTecnicaItemJpaRepository,
             InsumoMapper insumoMapper,
             PrecoUnitarioInsumoCalculator precoUnitarioInsumoCalculator,
             InsumoFichaTecnicaVinculoPort insumoFichaTecnicaVinculoPort
     ) {
         this.mvpNegocioResolver = mvpNegocioResolver;
         this.insumoJpaRepository = insumoJpaRepository;
+        this.fichaTecnicaItemJpaRepository = fichaTecnicaItemJpaRepository;
         this.insumoMapper = insumoMapper;
         this.precoUnitarioInsumoCalculator = precoUnitarioInsumoCalculator;
         this.insumoFichaTecnicaVinculoPort = insumoFichaTecnicaVinculoPort;
@@ -75,6 +79,13 @@ public class InsumoService {
         return insumoMapper.toResponse(entity);
     }
 
+    @Transactional(readOnly = true)
+    public List<UUID> listarProdutosDependentes(UUID insumoId) {
+        UUID negocioId = mvpNegocioResolver.resolveOrThrow().getId();
+        buscarAtivo(insumoId, negocioId);
+        return fichaTecnicaItemJpaRepository.findProdutoIdsDependentesDeInsumo(insumoId, negocioId);
+    }
+
     @Transactional
     public InsumoResponse atualizar(UUID id, InsumoUpdateRequest request) {
         NegocioEntity negocio = mvpNegocioResolver.resolveOrThrow();
@@ -104,9 +115,19 @@ public class InsumoService {
         InsumoEntity entity = buscarAtivo(id, negocio.getId());
 
         if (insumoFichaTecnicaVinculoPort.insumoReferenciadoEmFichaTecnicaAtiva(id, negocio.getId())) {
+            int qtdFichas = fichaTecnicaItemJpaRepository
+                    .findProdutoIdsDependentesDeInsumo(id, negocio.getId())
+                    .size();
+            String detalhe = qtdFichas <= 0
+                    ? "Este ingrediente está vinculado a uma ficha técnica e não pode ser excluído."
+                    : qtdFichas == 1
+                    ? "Este ingrediente não pode ser excluído porque está sendo utilizado em 1 ficha técnica."
+                    : "Este ingrediente não pode ser excluído porque está sendo utilizado em "
+                            + qtdFichas
+                            + " fichas técnicas.";
             throw new BusinessException(
                     "INS_VINCULO_FICHA_TECNICA",
-                    "Este insumo está vinculado a uma ficha técnica e não pode ser excluído.",
+                    detalhe,
                     HttpStatus.CONFLICT
             );
         }

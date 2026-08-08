@@ -9,6 +9,18 @@ export function getApiBaseUrl(): string {
   return fallback;
 }
 
+/** Monta URL absoluta para fetch — aceita base relativa (/api/v1) ou absoluta. */
+export function buildApiUrl(base: string, path: string): URL {
+  const pathClean = path.startsWith('/') ? path.slice(1) : path;
+  const pathname = `${base.replace(/\/$/, '')}/${pathClean}`;
+  if (/^https?:\/\//i.test(pathname)) {
+    return new URL(pathname);
+  }
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+  const relative = pathname.startsWith('/') ? pathname : `/${pathname}`;
+  return new URL(relative, origin);
+}
+
 /** Em DEV, timeout menor para não travar a UI ~30s quando o backend está parado. */
 export const API_REQUEST_TIMEOUT_MS = import.meta.env.DEV ? 8_000 : 30_000;
 

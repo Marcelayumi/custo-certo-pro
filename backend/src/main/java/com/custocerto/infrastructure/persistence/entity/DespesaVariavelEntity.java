@@ -1,5 +1,6 @@
 package com.custocerto.infrastructure.persistence.entity;
 
+import com.custocerto.domain.model.CategoriaDespesaVariavel;
 import com.custocerto.domain.model.FormaPagamento;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -46,6 +47,10 @@ public class DespesaVariavelEntity {
 
     @Column(nullable = false, length = 500)
     private String descricao;
+
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false)
+    private CategoriaDespesaVariavel categoria;
 
     @Column(name = "mes_referencia", nullable = false, insertable = false, updatable = false)
     private LocalDate mesReferencia;

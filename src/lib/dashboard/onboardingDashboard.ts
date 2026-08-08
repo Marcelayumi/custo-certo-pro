@@ -60,10 +60,10 @@ export function calcularPassosOnboarding(input: OnboardingDashboardInput): Passo
 }
 
 export const PASSOS_ORDEM_IDEAL = [
-  'Cadastrar ingredientes e embalagens',
-  'Cadastrar produtos',
-  'Criar fichas técnicas dos produtos produzidos',
-  'Precificar produtos e revisar margens',
-  'Lançar custos fixos e variáveis',
-  'Acompanhar metas e relatórios',
+  'Ingredientes e embalagens',
+  'Produtos',
+  'Fichas tecnicas',
+  'Precificacao',
+  'Custos e configurações',
+  'Metas e relatorios',
 ] as const;

@@ -11,6 +11,11 @@ import type {
   TipoLocalNegocioApi,
 } from '@/types/custo';
 import type { CustoFixo, CustoVariavel } from '@/types';
+import {
+  categoriaDespesaApiParaLegado,
+  categoriaDespesaLegadoParaApi,
+  type CategoriaDespesaVariavelLegado,
+} from '@/lib/custos/categoriasDespesaVariavel';
 
 export type CustoFixoLegado = CustoFixo & {
   compartilhado?: boolean;
@@ -21,6 +26,7 @@ export type CustoFixoLegado = CustoFixo & {
 export type DespesaVariavelLegado = CustoVariavel & {
   forma_pagamento?: string;
   data_lancamento?: string;
+  categoria?: CategoriaDespesaVariavelLegado;
   version?: number;
 };
 
@@ -49,6 +55,9 @@ export function despesaVariavelApiParaLegado(api: DespesaVariavelApi): DespesaVa
     updated_at: api.atualizadoEm,
     forma_pagamento: api.formaPagamento.toLowerCase(),
     data_lancamento: api.dataCompetencia,
+    categoria: api.categoria
+      ? categoriaDespesaApiParaLegado(api.categoria)
+      : 'outros',
     version: api.version,
   };
 }
@@ -109,6 +118,7 @@ export function buildDespesaVariavelCreateApi(input: {
   valor: number;
   forma_pagamento?: string;
   data_lancamento: string;
+  categoria: CategoriaDespesaVariavelLegado;
 }): DespesaVariavelCreateApi {
   const valor = Number(input.valor);
   return {
@@ -116,6 +126,7 @@ export function buildDespesaVariavelCreateApi(input: {
     valor: valor > 0 ? valor : 0.01,
     formaPagamento: formaPagamentoLegadoParaApi(input.forma_pagamento),
     dataCompetencia: input.data_lancamento,
+    categoria: categoriaDespesaLegadoParaApi(input.categoria),
   };
 }
 
@@ -130,6 +141,7 @@ export function buildDespesaVariavelUpdateApi(
     valor: valor > 0 ? valor : 0.01,
     formaPagamento: formaPagamentoLegadoParaApi(partial.forma_pagamento ?? legado.forma_pagamento),
     dataCompetencia: partial.data_lancamento ?? legado.data_lancamento ?? current.dataCompetencia,
+    categoria: categoriaDespesaLegadoParaApi(partial.categoria ?? legado.categoria ?? 'outros'),
     version: current.version,
   };
 }
@@ -142,6 +154,7 @@ export function buildConfiguracaoNegocioUpdateApi(
     volumeVendasMensalEstimado: number;
     meta_faturamento_mensal: number;
     salario_producao: number;
+    pro_labore: number;
     dias_producao_mes: number;
     horas_producao_dia: number;
     dias_funcionamento_mes: number;
@@ -152,6 +165,7 @@ export function buildConfiguracaoNegocioUpdateApi(
 ): ConfiguracaoNegocioUpdateApi {
   return {
     salarioProducao: partial.salario_producao ?? Number(current.salarioProducao),
+    proLabore: partial.pro_labore ?? Number(current.proLabore ?? 0),
     diasProducaoMes: partial.dias_producao_mes ?? current.diasProducaoMes,
     horasProducaoDia: partial.horas_producao_dia ?? Number(current.horasProducaoDia),
     tipoLocal: partial.tipo_local

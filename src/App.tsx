@@ -14,6 +14,7 @@ import Precificacao from "@/pages/Precificacao";
 import Custos from "@/pages/Custos";
 import MetasCrescimento from "@/pages/MetasCrescimento";
 import Relatorios from "@/pages/Relatorios";
+import CentralImportacao from "@/pages/CentralImportacao";
 import NotFound from "./pages/NotFound";
 import Login from "@/pages/Login";
 import Cadastro from "@/pages/Cadastro";
@@ -67,6 +68,7 @@ const App = () => (
                 <Route path="/precificacao" element={<Precificacao />} />
                 <Route path="/metas" element={<MetasCrescimento />} />
                 <Route path="/relatorios" element={<Relatorios />} />
+                <Route path="/importacao" element={<CentralImportacao />} />
               </Route>
             </Route>
 

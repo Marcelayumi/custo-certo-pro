@@ -1,36 +1,32 @@
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { CategoryIcon, type CategoriaCatalogo } from '@/components/ui/CategoryIcon';
 import { ExpandableProductList } from '@/components/ui/ExpandableProductSection';
 import { cn } from '@/lib/utils';
 
-export type CategoriaFichaSecao = 'doce' | 'salgado' | 'preparo' | 'outros';
+export type CategoriaFichaSecao = Exclude<CategoriaCatalogo, 'revenda'>;
 
 const ESTILO_SECAO_CATEGORIA: Record<
   CategoriaFichaSecao,
   {
     titulo: string;
-    emoji: string;
     rotuloContador: string;
   }
 > = {
   doce: {
     titulo: 'Produtos Doces',
-    emoji: '🍰',
     rotuloContador: 'cadastrados',
   },
   salgado: {
     titulo: 'Produtos Salgados',
-    emoji: '🥟',
     rotuloContador: 'cadastrados',
   },
   preparo: {
-    titulo: 'Insumos Produzidos',
-    emoji: '🧪',
+    titulo: 'Bases para Produção',
     rotuloContador: 'itens',
   },
   outros: {
     titulo: 'Outros',
-    emoji: '📦',
     rotuloContador: 'produtos',
   },
 };
@@ -42,6 +38,8 @@ type SecaoCategoriaFichaProps<T> = {
   buscaAtiva: boolean;
   renderItem: (item: T) => ReactNode;
   getItemKey: (item: T) => string;
+  getItemId?: (item: T) => string;
+  onItensVisiveisChange?: (ids: string[]) => void;
 };
 
 export function SecaoCategoriaFicha<T>({
@@ -51,6 +49,8 @@ export function SecaoCategoriaFicha<T>({
   buscaAtiva,
   renderItem,
   getItemKey,
+  getItemId,
+  onItensVisiveisChange,
 }: SecaoCategoriaFichaProps<T>) {
   const estilo = ESTILO_SECAO_CATEGORIA[categoria];
   const textoContador =
@@ -62,23 +62,22 @@ export function SecaoCategoriaFicha<T>({
 
   return (
     <section
+      id={`secao-ficha-${categoria}`}
       className={cn(
-        'rounded-xl border overflow-hidden shadow-sm',
-        'border-neutral-surface-foreground/20 bg-background',
+        'rounded-lg border overflow-hidden shadow-sm scroll-mt-6',
+        'bg-card text-card-foreground',
       )}
     >
-      <header className="border-b border-neutral-surface-foreground/15 bg-neutral-surface/30 px-5 pt-5 pb-4">
-        <div className="flex items-start gap-3">
-          <span className="text-3xl leading-none select-none" aria-hidden>
-            {estilo.emoji}
-          </span>
+      <header className="border-b border-border/60 bg-muted/20 px-5 pt-5 pb-4">
+        <div className="flex items-start gap-3.5">
+          <CategoryIcon category={categoria} />
           <div className="flex-1 min-w-0 space-y-1">
-            <h2 className="text-xl font-bold tracking-tight text-foreground">{estilo.titulo}</h2>
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">{estilo.titulo}</h2>
             <p className="text-sm text-muted-foreground font-medium">{textoContador}</p>
           </div>
           <Badge
             variant="outline"
-            className="text-sm font-semibold tabular-nums px-2.5 py-0.5 shrink-0 bg-neutral-surface text-neutral-surface-foreground border-neutral-surface-foreground/25"
+            className="text-sm font-semibold tabular-nums px-2.5 py-0.5 shrink-0"
           >
             {quantidade}
           </Badge>
@@ -92,6 +91,8 @@ export function SecaoCategoriaFicha<T>({
           buscaAtiva={buscaAtiva}
           renderItem={renderItem}
           getItemKey={getItemKey}
+          getItemId={getItemId}
+          onItensVisiveisChange={onItensVisiveisChange}
         />
       </div>
     </section>

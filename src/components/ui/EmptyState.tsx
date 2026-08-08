@@ -1,5 +1,6 @@
 import { LucideIcon } from 'lucide-react';
 import { Button } from './button';
+import { cn } from '@/lib/utils';
 
 interface EmptyStateProps {
   icon: LucideIcon;
@@ -9,21 +10,51 @@ interface EmptyStateProps {
     label: string;
     onClick: () => void;
   };
+  /** page: estado vazio de tela inteira. inline: listas/tabs dentro da página. */
+  variant?: 'page' | 'inline';
+  className?: string;
 }
 
-export function EmptyState({ icon: Icon, titulo, descricao, acao }: EmptyStateProps) {
+export function EmptyState({
+  icon: Icon,
+  titulo,
+  descricao,
+  acao,
+  variant = 'page',
+  className,
+}: EmptyStateProps) {
+  const isInline = variant === 'inline';
+
   return (
-    <div className="flex flex-col items-center justify-center py-12 px-4 text-center animate-fade-in">
-      <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center mb-4">
-        <Icon className="text-muted-foreground" size={28} />
+    <div
+      className={cn(
+        'flex flex-col items-center justify-center text-center animate-fade-in',
+        isInline ? 'px-4 py-8' : 'px-4 py-12',
+        className,
+      )}
+    >
+      <div
+        className={cn(
+          'rounded-full bg-muted flex items-center justify-center mb-4',
+          isInline ? 'h-12 w-12' : 'h-16 w-16',
+        )}
+      >
+        <Icon className="text-muted-foreground" size={isInline ? 22 : 28} aria-hidden />
       </div>
       <h3 className="font-display font-semibold text-foreground mb-2">{titulo}</h3>
-      <p className="text-sm text-muted-foreground max-w-sm mb-6">{descricao}</p>
-      {acao && (
-        <Button onClick={acao.onClick}>
+      <p
+        className={cn(
+          'text-sm text-muted-foreground max-w-sm',
+          acao ? 'mb-6' : 'mb-0',
+        )}
+      >
+        {descricao}
+      </p>
+      {acao ? (
+        <Button onClick={acao.onClick} size={isInline ? 'sm' : 'default'}>
           {acao.label}
         </Button>
-      )}
+      ) : null}
     </div>
   );
 }
